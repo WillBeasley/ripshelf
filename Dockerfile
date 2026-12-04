@@ -21,7 +21,7 @@ RUN npx svelte-kit sync && npm run build
 # own, not on the Python image: a new Python digest then reinstalls only the packages
 # and ripshelf, and both compiles come from the build cache. Both are Debian bookworm,
 # so what's built here links against the same libraries the final image installs.
-FROM docker.io/library/debian:bookworm-slim@sha256:734a72b3d6142a71993b4bc580ca01d8ca687f77a2c422d96a961d3376b179bc AS build-base
+FROM docker.io/library/debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS build-base
 RUN apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
         build-essential pkg-config wget ca-certificates xz-utils nasm \
@@ -82,7 +82,7 @@ RUN mkdir /build && cd /build \
  && if ldd /out/usr/lib/libmakemkv.so.1 | grep -q libavcodec; then \
         echo "libmakemkv links a shared libavcodec, not the LGPL build" >&2; exit 1; fi
 
-FROM docker.io/library/python:3.15-slim-bookworm@sha256:96599df822d0e1c6bb700014a05c7f3c8cabc6e0f7ff3c4f9f69cee033b4b5d9
+FROM docker.io/library/python:3.15-slim-bookworm@sha256:498829c717b1e59fc42f0e7865eafe4e04ca0f70a3769d4ae70ba218df54507c
 
 # Runtime packages only; MakeMKV comes built from the stage above.
 # mkvmerge (mkvtoolnix) splits a TV title holding several episodes at its chapters.
