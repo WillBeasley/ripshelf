@@ -326,6 +326,40 @@ async def test_a_copy_saves_its_progress_every_few_seconds_not_every_second(monk
     assert len(saves) == 2, "saved at the start and once PROGRESS_SAVE_S had gone by"
 
 
+def test_two_copies_to_one_file_never_share_a_temporary_file(tmp_path):
+    """Both used to write ``.name.partial``: the second truncated the first's, the first
+    then failed its check, and the second found the file gone when it went to rename it."""
+    import threading
+
+    a, b = tmp_path / "a.mkv", tmp_path / "b.mkv"
+    a.write_bytes(os.urandom(library.CHUNK + 10))
+    b.write_bytes(os.urandom(library.CHUNK + 10))
+    dst = tmp_path / "out" / "Episode 4.mkv"
+    halfway, go, failed = threading.Event(), threading.Event(), []
+
+    def first_pauses(done, total, verifying):
+        if not verifying and not halfway.is_set():
+            halfway.set()
+            go.wait(10)
+
+    def first():
+        try:
+            copy_verified(a, dst, first_pauses)
+        except Exception as e:
+            failed.append(e)
+
+    t = threading.Thread(target=first)
+    t.start()
+    assert halfway.wait(10)
+    copy_verified(b, dst)  # the second copy, start to end, while the first is half written
+    go.set()
+    t.join(10)
+    assert dst.read_bytes() == b.read_bytes()
+    [e] = failed
+    assert isinstance(e, FileExistsError), "the first finds the file there, not a broken copy"
+    assert not list(dst.parent.glob(".*.partial"))
+
+
 def test_replace_retries_on_windows_while_the_file_is_open(tmp_path, monkeypatch):
     src, dst = tmp_path / "index.json.tmp", tmp_path / "index.json"
     src.write_text("new")

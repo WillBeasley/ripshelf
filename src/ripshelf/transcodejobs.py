@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Callable
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -64,6 +65,10 @@ class TranscodeMixin:
         self._gpu = Slots(lambda: self.s.transcode_parallel)
         self._bg: dict[int, set[asyncio.Task]] = {}
         self._transcoders: dict[int, transcode.Transcoder] = {}
+        # Library files being copied to, and the job copying each. A second job for the same
+        # files (the same disc in two jobs) waits, then finds them there and asks what to do.
+        self._copying: dict[str, int] = {}
+        self._copy_done = asyncio.Condition()
 
     async def transcode_limit_changed(self) -> None:
         await self._gpu.resized()
@@ -123,10 +128,56 @@ class TranscodeMixin:
             job = self.db.get_job(job_id)
             if job.state in (JobState.failed, JobState.cancelled):
                 return
-        if job.media == MediaKind.tv:
-            await self._finalise_tv(job)
-        else:
-            await self._finalise(job)
+        async with self._hold_library_files(job):
+            job = self.db.get_job(job_id)
+            if job.media == MediaKind.tv:
+                await self._finalise_tv(job)
+            else:
+                await self._finalise(job)
+
+    def _library_files(self, job: JobRecord) -> set[str]:
+        """Where the job's copy will write in the library."""
+        try:
+            if job.mode == "backup":
+                return {str(self._movie_dest(job))}
+            if job.media == MediaKind.tv and job.tv:
+                return {str(dest) for _, dest, _ in self._tv_targets(job)}
+            if job.identity:
+                return {str(self._movie_dest(job))}
+        except Exception:  # not identified far enough to say; the copy itself will fail
+            log.debug("job %s: no library files to hold", job.id, exc_info=True)
+        return set()
+
+    @asynccontextmanager
+    async def _hold_library_files(self, job: JobRecord):
+        """Copy to the library only once no other job is copying to the same files. Two copies
+        to one file at once wrote over each other: one failed its check, the other found its
+        temporary file gone. Waiting, the second then finds the first's files there and
+        asks whether to skip, overwrite or keep both, as for any film or episode already there."""
+        files = self._library_files(job)
+        async with self._copy_done:
+            told = False
+            while others := sorted({self._copying[f] for f in files if self._copying.get(f, job.id) != job.id}):
+                if not told:
+                    told = True
+                    which = ", ".join(f"job {n}" for n in others)
+                    msg = f"Waiting for {which} to finish copying the same files to the library"
+                    self._event(job, "info", msg)
+                    job = self.db.get_job(job.id)
+                    if job.state not in (JobState.transcoding, JobState.finalising):
+                        self._set_state(job, JobState.finalising, msg)
+                    self._set_step(job, "Waiting to copy", f"{which.capitalize()} is copying the same disc's files")
+                await self._copy_done.wait()
+            for f in files:
+                self._copying[f] = job.id
+        try:
+            yield
+        finally:
+            async with self._copy_done:
+                for f in files:
+                    if self._copying.get(f) == job.id:
+                        del self._copying[f]
+                self._copy_done.notify_all()
 
     async def _transcode(self, job_id: int) -> None:
         job = self.db.get_job(job_id)
