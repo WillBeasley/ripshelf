@@ -207,6 +207,7 @@ class Manager(TvMixin, TranscodeMixin, ContributeMixin, ScansMixin, ReadingMixin
         self._poll_now = asyncio.Event()  # set to end the poller's wait early
         self._last_progress: dict[int, float] = {}
         self.makemkv_version: str | None = None
+        self.local_makemkv_version: str | None = None  # from a scan on this machine's own drives
         self.java_missing = False  # a scan said MakeMKV has no Java runtime
         self.open_gate = runner.OpenGate()
         self.notifier = integrations.Notifier(settings)
@@ -906,6 +907,10 @@ class Manager(TvMixin, TranscodeMixin, ContributeMixin, ScansMixin, ReadingMixin
         if scan.makemkv_version:
             job.makemkv_version = scan.makemkv_version
             self.makemkv_version = scan.makemkv_version
+            if not d.remote:
+                self.local_makemkv_version = scan.makemkv_version
+            elif w := self.hub.workers.get(d.remote[0]):
+                w.makemkv_version = scan.makemkv_version
         if res.cancelled:
             raise asyncio.CancelledError
         if res.error:

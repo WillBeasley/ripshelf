@@ -1584,6 +1584,45 @@ class MakeMKVFile(BaseModel):
     added_at: str
 
 
+class WorkerHost(BaseModel):
+    """What a machine running ripshelf says about itself (workers/sysinfo.py). Sent by a worker with
+    its registration and heartbeats; an older worker sends none of it, so every field may be missing."""
+    version: str | None = Field(None, description="ripshelf's version there")
+    hostname: str | None = None
+    os: str | None = Field(None, description="the operating system (in a container, the image's)")
+    cpu_count: int | None = None
+    load_1m: float | None = Field(None, description="load average over a minute (not on Windows)")
+    cpu_percent: float | None = Field(None, description="how busy the CPUs were since the last heartbeat (Linux)")
+    memory_total: int | None = Field(None, description="bytes")
+    memory_available: int | None = Field(None, description="bytes")
+    scratch_free: int | None = Field(None, description="bytes free where rips are written")
+    scratch_total: int | None = None
+    started_at: float | None = Field(None, description="when ripshelf started there (Unix time)")
+
+
+WorkerState = Literal["online", "late", "offline"]
+
+
+class WorkerLive(BaseModel):
+    """A machine whose drives rip for this one, as it is now: this machine, or a connected worker."""
+    worker_id: str = Field(description="RIPSHELF_WORKER_ID, or \"controller\" for this machine")
+    name: str
+    this_machine: bool = Field(False, description="the controller itself, with its own drives")
+    state: WorkerState = Field(description="late: no heartbeat for a while; offline once the controller gives up "
+                                           "(its runs fail)")
+    seen_ago_s: float | None = Field(None, description="seconds since its last heartbeat or poll, by the controller's clock")
+    connected_at: str | None = Field(None, description="when it last registered")
+    host: WorkerHost = WorkerHost()
+    makemkv_version: str | None = Field(None, description="from its latest disc scan since the controller started")
+    drives: list[str] = Field(description="its drives' ids, as in /api/drives")
+    rips: bool = Field(description="it has drives and MakeMKV's licence is accepted there")
+    transcodes: bool = Field(description="transcoding is on (only the controller transcodes)")
+    encoders: list[str] = Field(description="the video encoders it found (a worker's, or this machine's, once checked)")
+    shared_scratch: bool = False
+    makemkv_eula_pending: bool = False
+    device_problems: list[str] = []
+
+
 class RemoteWorker(BaseModel):
     id: int
     name: str
@@ -1591,11 +1630,15 @@ class RemoteWorker(BaseModel):
     created_at: str
     last_seen_at: str | None = Field(description="last request with this token (to within 30 s)")
     online: bool
+    live: WorkerLive | None = Field(None, description="as it is now, if it has connected since the controller started")
 
 
 class RemoteWorkers(BaseModel):
     workers: list[RemoteWorker]
     shared_token: bool = Field(description="the shared RIPSHELF_WORKER_TOKEN (or token file) is set")
+    this_machine: WorkerLive | None = Field(None, description="the controller and its own drives")
+    shared: list[WorkerLive] = Field([], description="connected workers with no token of their own "
+                                                     "(the shared token), such as per-drive workers on this host")
 
 
 class NewRemoteWorkerRequest(BaseModel):

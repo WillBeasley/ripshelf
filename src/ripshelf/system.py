@@ -222,6 +222,11 @@ class HardwareCache:
         self._result: Hardware | None = None
         self._lock = asyncio.Lock()
 
+    @property
+    def cached(self) -> Hardware | None:
+        """The last check, without checking (None if there hasn't been one)."""
+        return self._result
+
     async def get(self, s, refresh: bool = False) -> Hardware:
         async with self._lock:
             if self._result is None or refresh:

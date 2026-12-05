@@ -23,15 +23,18 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from pydantic import ValidationError
+
 from .. import discfs
 from ..bus import next_item
 from ..hw.drives import DiscIdentity, DriveHw
 from ..makemkv.runner import RunResult
-from ..models import Capability, DiscKind, DriveStatus
+from ..models import Capability, DiscKind, DriveStatus, WorkerHost
 
 log = logging.getLogger(__name__)
 
 HEARTBEAT_TIMEOUT_S = 45.0
+LATE_S = 15.0  # three heartbeats missed: shown as late, before it's given up on
 COMMAND_WAIT_S = 20.0
 _SAFE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._()&'+,-]{0,200}$")
 
@@ -90,6 +93,26 @@ class Worker:
     last_seen: float = field(default_factory=time.monotonic)
     online: bool = True
     loop: asyncio.AbstractEventLoop | None = None
+    host: WorkerHost = field(default_factory=WorkerHost)  # what it says about itself (none from older workers)
+    connected_at: float = field(default_factory=time.time)
+    makemkv_version: str | None = None  # from its latest scan
+    shared_token: bool = False  # registered with the shared token, not one of its own
+
+    def state(self, now: float | None = None) -> str:
+        if not self.online:
+            return "offline"
+        return "late" if (now or time.monotonic()) - self.last_seen > LATE_S else "online"
+
+
+def host_from(data: dict | None, old: WorkerHost | None = None) -> WorkerHost:
+    """A worker's report on itself. Missing (an older worker) keeps what was known; a bad one is dropped."""
+    if data is None:
+        return old or WorkerHost()
+    try:
+        return WorkerHost.model_validate(data)
+    except ValidationError:
+        log.warning("a worker sent a host report that doesn't make sense, so it's ignored")
+        return old or WorkerHost()
 
 
 class WorkerHub:
@@ -117,13 +140,14 @@ class WorkerHub:
 
     def register(self, worker_id: str, name: str, drives: list[dict], encoders: list[str],
                  shared_scratch: bool, makemkv_eula_pending: bool = False,
-                 device_problems: list[str] | None = None) -> Worker:
+                 device_problems: list[str] | None = None, host: dict | None = None) -> Worker:
         old = self.workers.get(worker_id)
         if old:
             self._fail_runs(worker_id, "the worker restarted")
         w = Worker(id=worker_id, name=name, encoders=encoders, shared_scratch=shared_scratch,
                    makemkv_eula_pending=makemkv_eula_pending, device_problems=list(device_problems or []),
-                   loop=asyncio.get_running_loop())
+                   loop=asyncio.get_running_loop(), host=host_from(host),
+                   makemkv_version=old.makemkv_version if old else None)
         for d in drives:
             caps = [Capability(c) for c in d.get("capabilities", []) if c in Capability.__members__]
             hw = DriveHw(id=self.drive_id(worker_id, d["id"]), device=d["device"], sg_device=d.get("sg_device"),
@@ -141,9 +165,10 @@ class WorkerHub:
             self.on_drives_changed(w)
         return w
 
-    def heartbeat(self, worker_id: str, drives: list[dict]) -> Worker:
+    def heartbeat(self, worker_id: str, drives: list[dict], host: dict | None = None) -> Worker:
         w = self.workers[worker_id]
         w.last_seen, w.online = time.monotonic(), True
+        w.host = host_from(host, w.host)
         for d in drives:
             rd = w.drives.get(d.get("id"))
             if not rd:
