@@ -1615,7 +1615,7 @@ class WorkerLive(BaseModel):
     host: WorkerHost = WorkerHost()
     makemkv_version: str | None = Field(None, description="from its latest disc scan since the controller started")
     drives: list[str] = Field(description="its drives' ids, as in /api/drives")
-    rips: bool = Field(description="it has drives and MakeMKV's licence is accepted there")
+    rips: bool = Field(description="it is online, has drives, and MakeMKV's licence is accepted there")
     transcodes: bool = Field(description="transcoding is on (only the controller transcodes)")
     encoders: list[str] = Field(description="the video encoders it found (a worker's, or this machine's, once checked)")
     shared_scratch: bool = False
