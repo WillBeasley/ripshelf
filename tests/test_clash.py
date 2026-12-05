@@ -351,8 +351,8 @@ async def test_tv_confirm_with_the_disc_out_and_titles_missing_is_refused(harnes
 
 @pytest.mark.slow
 async def test_the_same_disc_twice_copies_once_then_asks(harness, keyed, settings, monkeypatch):
-    """A disc ripped again (here put back in while its first job was still copying) made a
-    second job copying to the same file at the same time: one failed "checksum mismatch",
+    """A disc ripped again (here on purpose, put back in while its first job was still
+    copying) made a second job copying to the same file at the same time: one failed "checksum mismatch",
     the other found its temporary file gone. The second now waits, then asks."""
     import threading
 
@@ -377,6 +377,10 @@ async def test_the_same_disc_twice_copies_once_then_asks(harness, keyed, setting
             if PM in h.backend.present:
                 await h.m.eject(drive.hw.id)
             await h.insert(PM)
+            # Put back while its job still holds it, the disc gets no job of its own, so it's
+            # ripped again on purpose ("Rip this disc again" on the drive card).
+            await until(lambda: h.m.drive_view(drive).same_disc_as == first.id, what="the drive to hold it back")
+            await h.m.rescan_drive(drive.hw.id)
             second = await until(lambda: next((j for j in h.db.list_jobs() if j.id != first.id
                                                and j.step and j.step.label == "Waiting to copy"), None),
                                  what="the second job to wait for the first's copy")
