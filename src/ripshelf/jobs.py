@@ -153,6 +153,8 @@ class DriveRuntime:
     label: str | None = None  # the disc's label, for a disabled drive (which gets no job)
     audio_cd: bool = False  # the disc its last job started with is a music CD
     ejecting_until: float = 0.0  # ejected, and the tray hasn't been seen open yet
+    # The disc in the drive is one this job has already ripped, so it got no new job.
+    same_disc_as: int | None = None
     status_pending: bool = False
     status_check: asyncio.Future | None = None  # the status call under way, and when it began
     status_since: float = 0.0
@@ -428,6 +430,9 @@ class Manager(TvMixin, TranscodeMixin, ContributeMixin, ScansMixin, ReadingMixin
         if status != DriveStatus.disc:
             d.identified = False
             d.label = None
+            if d.same_disc_as:
+                d.same_disc_as = None
+                changed = True
             d.ejecting_until = 0.0
         elif time.monotonic() < d.ejecting_until:
             return
@@ -460,11 +465,27 @@ class Manager(TvMixin, TranscodeMixin, ContributeMixin, ScansMixin, ReadingMixin
                     # The disc is back so its episodes can be ripped, in the same job.
                     self._event(job, "info", "Disc is back, so ripping every title")
                     await self._rerip_all(job, d)
+                elif ripped := self._ripped_already(d, qfp):
+                    d.same_disc_as = ripped.id
+                    self._event(ripped, "info", f"Same disc back in {d.hw.device}, already ripped by this job, "
+                                                "so no new job (“Rip this disc again” on the drive does one)")
+                    self._save(ripped)
                 else:
                     self._start_job(d, ident, qfp)
                 changed = True
         if changed:
             self.publish_drive(d)
+
+    def _ripped_already(self, d: DriveRuntime, qfp: str | None) -> JobRecord | None:
+        """An unfinished job on this drive that has already ripped this disc. A disc seen again
+        (taken out and put back, or a drive that reads as empty for a moment, as one did while
+        its worker came back after a restart) used to start a second job: the same scan, the
+        same rip, and two jobs copying the same files to the library."""
+        if not qfp:
+            return None
+        waiting = [JobState.review, JobState.clash, JobState.transcoding, JobState.finalising]
+        return next((j for j in self.db.list_jobs([st.value for st in waiting])
+                     if j.drive_id == d.hw.id and j.quick_fp == qfp and j.rip.state == RipState.done), None)
 
     async def _drive_status(self, d: DriveRuntime) -> DriveStatus:
         """The drive's status, or ``error`` if it does not answer in time.
@@ -2067,6 +2088,7 @@ class Manager(TvMixin, TranscodeMixin, ContributeMixin, ScansMixin, ReadingMixin
         ident = await self._be(d).disc_identity(d.hw.device)
         qfp = discfs.quick_fingerprint(ident.label, ident.uuid, ident.size_bytes)
         d.handled_fp = qfp
+        d.same_disc_as = None
         return self._start_job(d, ident, qfp)
 
     async def close_tray(self, drive_id: str) -> None:
@@ -2113,6 +2135,7 @@ class Manager(TvMixin, TranscodeMixin, ContributeMixin, ScansMixin, ReadingMixin
             enabled=d.hw.id not in self.s.disabled_drives, job_id=d.job_id, problem=problem, disc_label=d.label,
             worker=self.hub.workers[d.remote[0]].name if d.remote and d.remote[0] in self.hub.workers else None,
             name=self.s.drive_name(d.hw.id), display_name=self.drive_label(d.hw.id),
+            same_disc_as=d.same_disc_as if d.status == DriveStatus.disc else None,
         )
 
     def drive_label(self, drive_id: str) -> str:

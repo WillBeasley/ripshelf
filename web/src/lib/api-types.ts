@@ -872,6 +872,10 @@ export interface Drive {
    * the name, else vendor and model
    */
   display_name: string;
+  /**
+   * the disc in the drive is one this job has already ripped, so no new job was started for it (POST /drives/{id}/scan rips it again on purpose)
+   */
+  same_disc_as: number | null;
 }
 /**
  * This interface was referenced by `Api`'s JSON-Schema

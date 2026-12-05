@@ -183,6 +183,14 @@
 		</p>
 	{/if}
 
+	{#if drive.enabled && drive.status === 'disc' && drive.same_disc_as != null}
+		{@const ripped = drive.same_disc_as}
+		<p class="small muted same-disc">
+			This disc is already ripped (<button class="link" onclick={() => openJob(ripped)}>job {ripped}</button>), so it
+			wasn't ripped again.
+		</p>
+	{/if}
+
 	{#if problem && drive.enabled}
 		<div class="problem-box">
 			<p>{problem.message}</p>
@@ -222,6 +230,13 @@
 				disabled={act.busy}
 				title="Read the disc in this drive again as a new job"
 				onclick={() => act.run(() => api.rescan(drive.id))}>Scan again</button
+			>
+		{/if}
+		{#if drive.enabled && drive.status === 'disc' && drive.same_disc_as != null}
+			<button
+				disabled={act.busy}
+				title="Start a new job for the disc in this drive, scanning and ripping it again"
+				onclick={() => act.run(() => api.rescan(drive.id))}>Rip this disc again</button
 			>
 		{/if}
 		{#if current && !['done', 'failed', 'cancelled'].includes(current.state)}
