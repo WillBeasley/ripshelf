@@ -15,6 +15,17 @@ test("a scan that hangs is shown as a problem, and the disc can be ejected and p
   await drive.getByRole("button", { name: "Eject", exact: true }).click();
   const disc = drive.getByRole("button", { name: /PAPER_KITES/ });
   await expect(disc).toBeHidden();
+  await expect(drive.getByText("The tray is open")).toBeVisible();
+  // Closing it shows on the card until the drive says what's in it.
+  await drive.getByRole("button", { name: "Close tray" }).click();
+  await expect(drive.getByRole("status")).toHaveText(
+    /Closing the tray…|Reading the disc…/,
+  );
+  await expect(drive.getByRole("button", { name: "Closing…" })).toBeDisabled();
+  await expect(drive.getByText("No disc")).toBeVisible();
+  await expect(drive.getByRole("status")).toBeHidden();
+  await drive.getByRole("button", { name: "Eject", exact: true }).click();
+  await expect(drive.getByText("The tray is open")).toBeVisible();
   await drive.getByRole("button", { name: "Insert disc (fake)" }).click();
   await expect(disc).toBeVisible();
   await expect(
@@ -72,7 +83,8 @@ test("a disc already ripped and put back in gets no new job, but can be ripped a
       { timeout: 30_000 },
     )
     .toBe(true);
-  await drive.getByRole("button", { name: "Eject", exact: true }).click();
+  // Ejected once ripped (auto eject), so the tray is open.
+  await expect(drive.getByRole("button", { name: "Close tray" })).toBeVisible();
   await drive.getByRole("button", { name: "Insert disc (fake)" }).click();
   await expect(
     drive.getByText(
