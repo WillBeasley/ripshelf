@@ -43,6 +43,7 @@ from ..config import EULA_PENDING
 from ..makemkv import files as mkfiles
 from ..makemkv import runner
 from ..models import DriveStatus
+from . import sysinfo
 
 log = logging.getLogger(__name__)
 
@@ -93,6 +94,15 @@ class Agent:
         self.abandoned: set[int] = set()  # ...that the controller has given up on
         self.drive_locks: dict[str, asyncio.Lock] = {}
         self.tasks: set[asyncio.Task] = set()
+        self.cpu = sysinfo.CpuMeter()
+
+    def host(self) -> dict:
+        """What this machine says about itself (version, OS, load, memory, free scratch)."""
+        try:
+            return sysinfo.host_info(self.s.scratch_dir, self.cpu)
+        except Exception:  # never worth a missed heartbeat
+            log.exception("could not read this machine's details")
+            return {}
 
     # --- lifecycle ---------------------------------------------------------------------
 
@@ -170,6 +180,7 @@ class Agent:
                 "shared_scratch": self.s.worker_shared_scratch,
                 "makemkv_eula_pending": self.s.makemkv_eula_pending(),
                 "device_problems": getattr(self.backend, "device_problems", []),
+                "host": await asyncio.to_thread(self.host),
                 "drives": [{"id": hw.id, "device": hw.device, "sg_device": hw.sg_device, "vendor": hw.vendor,
                             "model": hw.model, "revision": hw.revision, "serial": hw.serial,
                             "capabilities": [c.value for c in hw.capabilities], "port": hw.port, "virtual": hw.virtual,
@@ -301,7 +312,8 @@ class Agent:
 
     async def _heartbeats(self) -> None:
         while True:
-            body = {"drives": await self.drive_report(), "runs": sorted(self.active)}
+            body = {"drives": await self.drive_report(), "runs": sorted(self.active),
+                    "host": await asyncio.to_thread(self.host)}
             r = await self._retrying(lambda body=body: self.client.post(f"{self.api}/heartbeat", json=body),
                                      "sending a heartbeat")
             self._check(r)

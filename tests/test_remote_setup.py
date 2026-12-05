@@ -161,7 +161,8 @@ def test_slug_and_compose():
 def test_remote_workers_off_until_one_is_added(client):
     r = register(client, "anything")
     assert r.status_code == 403 and "Settings → Workers" in r.json()["detail"]
-    assert client.get("/api/remote-workers").json() == {"workers": [], "shared_token": False}
+    page = client.get("/api/remote-workers").json()
+    assert page["workers"] == [] and page["shared"] == [] and page["shared_token"] is False
 
 
 def test_add_use_and_revoke_a_worker_token(client):

@@ -15,13 +15,22 @@ import re
 import secrets
 import time
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from ..models import NewRemoteWorker, NewRemoteWorkerRequest, RemoteWorker, RemoteWorkers
+from ..models import (
+    NewRemoteWorker,
+    NewRemoteWorkerRequest,
+    RemoteWorker,
+    RemoteWorkers,
+    WorkerHost,
+    WorkerLive,
+)
+from . import sysinfo
 
 router = APIRouter(prefix="/api/workers")
 
@@ -89,11 +98,13 @@ class RegisterBody(BaseModel):
     makemkv_eula_pending: bool = False
     device_problems: list[str] = []  # drives passed in without their /dev/sgN, or the reverse
     drives: list[dict] = []
+    host: dict | None = None  # what it says about itself (models.WorkerHost); older workers send none
 
 
 class HeartbeatBody(BaseModel):
     drives: list[dict] = []
     runs: list[int] = []  # what the worker is working on
+    host: dict | None = None  # load, memory and free scratch, as at registration
 
 
 class LinesBody(BaseModel):
@@ -156,14 +167,15 @@ async def register(body: RegisterBody, request: Request, caller: Annotated[Calle
         if not isinstance(d.get("legacy_id"), str | None):
             raise HTTPException(422, "legacy_id must be a string")
     w = _hub(request).register(body.id, body.name, body.drives, body.encoders, body.shared_scratch,
-                                 body.makemkv_eula_pending, body.device_problems)
+                                 body.makemkv_eula_pending, body.device_problems, body.host)
+    w.shared_token = caller.token_id is None
     return {"ok": True, "drives": [d.hw.id for d in w.drives.values()]}
 
 
 @router.post("/{worker_id}/heartbeat", dependencies=[Auth])
 async def heartbeat(worker_id: str, body: HeartbeatBody, request: Request):
     hub = _known(request, worker_id)
-    hub.heartbeat(worker_id, body.drives)
+    hub.heartbeat(worker_id, body.drives, body.host)
     return {"ok": True, "cancel": hub.given_up(worker_id, body.runs)}
 
 
@@ -265,7 +277,42 @@ admin = APIRouter(prefix="/api/remote-workers")
 def _view(request: Request, row: dict):
     w = _hub(request).workers.get(row["worker_id"])
     return RemoteWorker(id=row["id"], name=row["name"], worker_id=row["worker_id"], created_at=row["created_at"],
-                        last_seen_at=row["last_seen_at"], online=bool(w and w.online))
+                        last_seen_at=row["last_seen_at"], online=bool(w and w.online),
+                        live=_live(request, w) if w else None)
+
+
+def _iso(t: float) -> str:
+    return datetime.fromtimestamp(t, UTC).isoformat(timespec="seconds")
+
+
+def _live(request: Request, w) -> WorkerLive:
+    """A connected (or once connected) worker, as it is now."""
+    now = time.monotonic()
+    return WorkerLive(worker_id=w.id, name=w.name, state=w.state(now), seen_ago_s=round(now - w.last_seen, 1),
+                      connected_at=_iso(w.connected_at), host=w.host, makemkv_version=w.makemkv_version,
+                      drives=[d.hw.id for d in w.drives.values()],
+                      rips=bool(w.drives) and not w.makemkv_eula_pending, transcodes=False,
+                      encoders=list(w.encoders), shared_scratch=w.shared_scratch,
+                      makemkv_eula_pending=w.makemkv_eula_pending, device_problems=list(w.device_problems))
+
+
+def _this_machine(request: Request) -> WorkerLive:
+    """The controller, with its own drives. It's always online, since it's answering."""
+    m, s = request.app.state.manager, request.app.state.settings
+    cpu = getattr(request.app.state, "cpu_meter", None)
+    if cpu is None:
+        cpu = request.app.state.cpu_meter = sysinfo.CpuMeter()
+    hw = getattr(request.app.state, "hardware", None)
+    checked = hw.cached if hw else None  # not checked here, as that runs test encodes
+    encoders = sorted({e.name.rsplit("_", 1)[-1] for e in checked.encoders if e.works}) if checked else []
+    local = [d.hw.id for d in m.drives.values() if not d.remote]
+    pending = s.makemkv_eula_pending()
+    return WorkerLive(worker_id="controller", name="This machine", this_machine=True, state="online", seen_ago_s=0,
+                      host=WorkerHost.model_validate(sysinfo.host_info(s.scratch_dir, cpu)),
+                      makemkv_version=m.local_makemkv_version, drives=local, rips=bool(local) and not pending,
+                      transcodes=bool(s.transcode_enabled), encoders=encoders, shared_scratch=True,
+                      makemkv_eula_pending=pending,
+                      device_problems=list(getattr(m.backend, "device_problems", [])))
 
 
 def slug(name: str) -> str:
@@ -303,8 +350,14 @@ services:
 
 @admin.get("", response_model=RemoteWorkers)
 async def remote_workers(request: Request):
-    return RemoteWorkers(workers=[_view(request, r) for r in request.app.state.manager.db.worker_tokens()],
-                         shared_token=bool(request.app.state.settings.secret("worker_token")))
+    rows = request.app.state.manager.db.worker_tokens()
+    own = {r["worker_id"] for r in rows}
+    # A worker on the shared token has no row of its own, so it's listed apart. A revoked one
+    # (on its own token, gone with its row) isn't.
+    shared = [_live(request, w) for w in _hub(request).workers.values() if w.id not in own and w.shared_token]
+    return RemoteWorkers(workers=[_view(request, r) for r in rows],
+                         shared_token=bool(request.app.state.settings.secret("worker_token")),
+                         this_machine=_this_machine(request), shared=shared)
 
 
 @admin.post("", response_model=NewRemoteWorker)
