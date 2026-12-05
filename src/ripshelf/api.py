@@ -1110,6 +1110,8 @@ async def put_settings(body: SettingsUpdate, request: Request):
         manager(request)._scanner_caps.clear()
     if "transcode_parallel" in plain:
         await manager(request).transcode_limit_changed()
+    if plain.get("update_check"):
+        manager(request).check_release_soon()
     manager(request).publish_status()
     return settings_view(s)
 

@@ -19,6 +19,7 @@ the identified film, in the disc backups folder. It is never transcoded.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 import shutil
@@ -29,7 +30,18 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Protocol
 
-from . import __version__, art, backups, discfs, integrations, library, providers, snapshots
+from . import (
+    __version__,
+    art,
+    backups,
+    buildinfo,
+    discfs,
+    integrations,
+    library,
+    providers,
+    releases,
+    snapshots,
+)
 from .bus import EventBus
 from .config import EULA_PENDING, Settings
 from .contributejobs import ContributeMixin
@@ -76,6 +88,7 @@ from .models import (
     MediaKind,
     Preset,
     Problem,
+    ReleaseStatus,
     RipProgressEvent,
     RipState,
     ScanClock,
@@ -113,6 +126,8 @@ STOP_WAIT_S = 5.0
 SCRATCH_MARGIN = 1.05
 BACKUP_INTERVAL_S = 24 * 3600
 BACKUP_CHECK_S = 3600
+# How often the release loop looks; releases.py decides whether GitHub is asked.
+RELEASE_LOOP_S = 600
 TRANSCODE_ROOM = 0.6
 # A best guess this strong is checked against the library before the rip starts.
 PROPOSED_CLASH_SCORE = 0.6
@@ -209,6 +224,8 @@ class Manager(TvMixin, TranscodeMixin, ContributeMixin, ScansMixin, ReadingMixin
         self.hub = WorkerHub(on_drives_changed=self._remote_drives,
                              local_ids=lambda: {i for i, d in self.drives.items() if not d.remote})
         self.grabber = snapshots.Grabber()
+        self.releases = releases.ReleaseChecker(settings.data_dir / "release-check.json")
+        self._release_wake = asyncio.Event()
         self._lengths: dict[tuple[str, int], float | None] = {}  # (finished file, size) -> its length
 
     # --- lifecycle ------------------------------------------------------------
@@ -228,16 +245,19 @@ class Manager(TvMixin, TranscodeMixin, ContributeMixin, ScansMixin, ReadingMixin
         if WINDOWS and runner.seed_template(self.s.makemkv_dir, Path.home()):
             log.info("using MakeMKV's own private data (%s) for new drives", Path.home() / ".MakeMKV")
         self.discover()
-        log.info("ripshelf %s started with %d drive(s): %s", __version__, len(self.drives),
+        log.info("ripshelf %s (%s) started with %d drive(s): %s", __version__,
+                 buildinfo.short(buildinfo.commit()) or "commit unknown", len(self.drives),
                  ", ".join(f"{self.short_drive_label(d.hw.id)} ({d.hw.device})"
                            for d in self.drives.values()) or "none")
         self._poller = asyncio.create_task(self._poll_loop())
         self._backups = asyncio.create_task(self._backup_loop())
+        self._release_task = asyncio.create_task(self._release_loop())
         self.read_shelf()  # covers added before a restart, not read yet
 
     async def stop(self) -> None:
         self.notifier.cancel()
-        tasks = [t for t in (self._poller, getattr(self, "_backups", None)) if t]
+        tasks = [t for t in (self._poller, getattr(self, "_backups", None),
+                             getattr(self, "_release_task", None)) if t]
         for job_id in list(self._bg):
             tasks += self._bg[job_id]
             self._cancel_bg(job_id)
@@ -363,6 +383,23 @@ class Manager(TvMixin, TranscodeMixin, ContributeMixin, ScansMixin, ReadingMixin
             except OSError:
                 log.exception("clearing failed jobs' scratch failed")
             await asyncio.sleep(BACKUP_CHECK_S)
+
+    # --- newest release -------------------------------------------------------
+
+    async def _release_loop(self) -> None:
+        while True:
+            try:
+                if self.s.update_check and self.releases.due() and await self.releases.refresh():
+                    self.publish_status()
+            except Exception:
+                log.exception("checking for a newer release failed")
+            self._release_wake.clear()
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(self._release_wake.wait(), RELEASE_LOOP_S)
+
+    def check_release_soon(self) -> None:
+        """The check was switched on: ask now (if due) rather than at the next round."""
+        self._release_wake.set()
 
     # --- remote workers -------------------------------------------------------
 
@@ -2403,7 +2440,9 @@ class Manager(TvMixin, TranscodeMixin, ContributeMixin, ScansMixin, ReadingMixin
         return out
 
     def status(self) -> Status:
-        return Status(version=__version__, makemkv_version=self.makemkv_version,
+        commit = buildinfo.commit()
+        release = self.releases.status(commit) if self.s.update_check else ReleaseStatus(state="unknown")
+        return Status(version=__version__, commit=commit, release=release, makemkv_version=self.makemkv_version,
                       fake_hardware=self.s.fake_hardware, problems=self.problems(),
                       review_count=self.db.count_state(JobState.review),
                       web_search=bool((self.s.searxng_url or "").strip()),

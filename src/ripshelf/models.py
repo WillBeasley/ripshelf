@@ -1679,8 +1679,21 @@ class Hardware(BaseModel):
     windows: bool = Field(False, description="GPUs aren't listed on Windows; the encoders' test encodes tell")
 
 
+class ReleaseStatus(BaseModel):
+    """This build against the newest ripshelf release on GitHub."""
+    state: Literal["latest", "update", "ahead", "unknown"] = Field(
+        description="latest: it is the newest release; update: a newer one is out; ahead: a newer "
+                    "version or a later commit than the newest release (a development build); "
+                    "unknown: not checked (turned off, offline or not yet)")
+    latest: str | None = Field(None, description="the newest release's version, without the v")
+    url: str | None = Field(None, description="its release page")
+    checked_at: float | None = None
+
+
 class Status(BaseModel):
     version: str
+    commit: str | None = Field(None, description="the git commit this was built from, if known")
+    release: ReleaseStatus = ReleaseStatus(state="unknown")
     makemkv_version: str | None = None
     fake_hardware: bool
     problems: list[SetupProblem]

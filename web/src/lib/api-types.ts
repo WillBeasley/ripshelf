@@ -129,6 +129,7 @@ export interface Api {
   ReleaseLookup?: ReleaseLookup;
   ReleaseLookupRequest?: ReleaseLookupRequest;
   ReleaseProduct?: ReleaseProduct;
+  ReleaseStatus?: ReleaseStatus;
   RemoteWorker?: RemoteWorker;
   RemoteWorkers?: RemoteWorkers;
   RipInfo?: RipInfo;
@@ -2371,6 +2372,27 @@ export interface ReleaseLookupRequest {
   upc: string | null;
 }
 /**
+ * This build against the newest ripshelf release on GitHub.
+ *
+ * This interface was referenced by `Api`'s JSON-Schema
+ * via the `definition` "ReleaseStatus".
+ */
+export interface ReleaseStatus {
+  /**
+   * latest: it is the newest release; update: a newer one is out; ahead: a newer version or a later commit than the newest release (a development build); unknown: not checked (turned off, offline or not yet)
+   */
+  state: "latest" | "update" | "ahead" | "unknown";
+  /**
+   * the newest release's version, without the v
+   */
+  latest: string | null;
+  /**
+   * its release page
+   */
+  url: string | null;
+  checked_at: number | null;
+}
+/**
  * This interface was referenced by `Api`'s JSON-Schema
  * via the `definition` "RemoteWorkers".
  */
@@ -2741,6 +2763,7 @@ export interface SettingsUpdate {
   notify_batch_s?: number | null;
   public_url?: string | null;
   backup_keep?: number | null;
+  update_check?: boolean | null;
 }
 /**
  * What the transcode step may do to rips from one kind of disc.
@@ -2875,6 +2898,7 @@ export interface SettingsUpdate1 {
   notify_batch_s?: number | null;
   public_url?: string | null;
   backup_keep?: number | null;
+  update_check?: boolean | null;
 }
 /**
  * The settings as saved: every editable one, except a secret, which is only whether it's set
@@ -3034,6 +3058,7 @@ export interface SettingsView {
   notify_batch_s: number;
   public_url: string | null;
   backup_keep: number;
+  update_check: boolean;
 }
 /**
  * What SettingsView adds to the settings themselves.
@@ -3456,6 +3481,11 @@ export interface TitleSnapshots {
  */
 export interface Status {
   version: string;
+  /**
+   * the git commit this was built from, if known
+   */
+  commit: string | null;
+  release: ReleaseStatus;
   makemkv_version: string | null;
   fake_hardware: boolean;
   problems: SetupProblem[];

@@ -129,6 +129,25 @@ def discdb(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_real_release_check(monkeypatch):
+    """GitHub is never asked for the newest release: the check fails as if offline.
+    Tests of the check mock its HTTP with respx and call ``real`` (the real fetch)."""
+    import httpx
+
+    from ripshelf import releases
+
+    real = releases.ReleaseChecker._fetch
+
+    async def offline(self, client=None):
+        if client is not None:  # a test handing in its own (mocked) client
+            return await real(self, client)
+        raise httpx.ConnectError("no network in tests")
+
+    monkeypatch.setattr(releases.ReleaseChecker, "_fetch", offline)
+    return real
+
+
+@pytest.fixture(autouse=True)
 def no_real_contributions(monkeypatch):
     """Nothing is ever sent to the real TheDiscDB, because tests post to a mocked address."""
     from ripshelf.providers import contribute
