@@ -1,0 +1,52 @@
+# Check weekly whether a newer MakeMKV is out than the Dockerfile pins, and keep
+# one open issue (label makemkv-update) saying so, with the new version's hashes.
+# It opens an issue rather than a pull request: a MakeMKV bump has to be built and
+# tried on real drives before it merges. See docs/ci-github.md.
+name: MakeMKV update check
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      LABEL: makemkv-update
+    steps:
+      - uses: actions/checkout@v7
+      - id: check
+        run: scripts/check-makemkv-version.sh "$RUNNER_TEMP/makemkv-update.md"
+      - name: Open or update the issue
+        if: steps.check.outputs.update_due == 'true'
+        env:
+          PINNED: ${{ steps.check.outputs.pinned }}
+          LATEST: ${{ steps.check.outputs.latest }}
+        run: |
+          gh label create "$LABEL" --color FBCA04 \
+            --description "A newer MakeMKV is out than the Dockerfile pins" 2>/dev/null || true
+          title="MakeMKV $LATEST is out (pinned $PINNED)"
+          body="$RUNNER_TEMP/makemkv-update.md"
+          issue=$(gh issue list --label "$LABEL" --state open --json number --jq '.[0].number // empty')
+          if [ -n "$issue" ]; then
+            gh issue edit "$issue" --title "$title" --body-file "$body"
+            echo "Updated issue #$issue: $title"
+          else
+            gh issue create --title "$title" --body-file "$body" --label "$LABEL"
+          fi
+      - name: Close a finished issue
+        if: steps.check.outputs.update_due == 'false'
+        env:
+          PINNED: ${{ steps.check.outputs.pinned }}
+        run: |
+          echo "MakeMKV $PINNED is current"
+          for issue in $(gh issue list --label "$LABEL" --state open --json number --jq '.[].number'); do
+            gh issue close "$issue" --comment "Pinned version is now current (MakeMKV $PINNED)."
+          done
