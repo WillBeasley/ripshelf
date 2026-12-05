@@ -12,6 +12,8 @@
 	import ScanClock from './ScanClock.svelte';
 	import StatePill from './StatePill.svelte';
 
+	type TrayAction = NonNullable<Drive['tray_action']>;
+
 	let { drive }: { drive: Drive } = $props();
 	const act = new Action();
 
@@ -34,9 +36,20 @@
 	const working = $derived(!!current && (current.state === 'scanning' || current.rip.state === 'running'));
 	const activeJob = $derived(!!current && !['done', 'failed', 'cancelled'].includes(current.state));
 
+	// The tray move asked for here, until the server's own (sent to every tab) takes over.
+	let asked = $state<TrayAction | null>(null);
+	const tray = $derived(drive.tray_action ?? asked);
+	const trayText = $derived(
+		tray === 'closing' ? (drive.status === 'not_ready' ? 'Reading the disc…' : 'Closing the tray…') : tray === 'ejecting' ? 'Ejecting…' : ''
+	);
+	async function moveTray(action: TrayAction) {
+		asked = action;
+		await act.run(() => (action === 'closing' ? api.closeTray(drive.id) : api.eject(drive.id)));
+		asked = null;
+	}
 	function eject() {
 		if (activeJob && !confirm('This disc has a job in progress. Eject it anyway?')) return;
-		act.run(() => api.eject(drive.id));
+		moveTray('ejecting');
 	}
 	let artFailed = $state<Record<string, boolean>>({});
 
@@ -84,7 +97,7 @@
 		{:else if !drive.enabled}
 			<span class="chip">Disabled</span>
 		{:else}
-			<StatePill drive={drive.status} />
+			<StatePill drive={drive.status} {tray} />
 		{/if}
 	</header>
 
@@ -165,8 +178,19 @@
 		{:else if current.state === 'checking'}
 			<p class="small muted">Ejected to check. Put the same disc back to carry on.</p>
 		{/if}
-	{:else if drive.status === 'empty' || drive.status === 'tray_open'}
+	{:else if !tray && drive.status === 'not_ready'}
+		<p class="small muted">The drive is reading the disc…</p>
+	{:else if !tray && drive.status === 'empty'}
 		<p class="small muted">No disc</p>
+	{/if}
+	{#if drive.enabled && tray}
+		<p class="small tray" role="status"><span class="spinner" aria-hidden="true"></span>{trayText}</p>
+	{:else if drive.enabled && drive.tray_problem}
+		<p class="small tray-problem" role="alert">{drive.tray_problem}</p>
+	{:else if drive.enabled && drive.status === 'tray_open'}
+		<p class="small tray-open">
+			The tray is open.{current ? '' : ' Put a disc in and close it.'}
+		</p>
 	{/if}
 	{#if drive.enabled && !current}
 		<button class="link small scan-link" aria-expanded={nextOpen} onclick={() => (nextOpen = !nextOpen)}>
@@ -220,10 +244,12 @@
 	<footer class="row">
 		{#if !drive.enabled}
 			<!-- no actions on a disabled drive -->
-		{:else if drive.status === 'tray_open'}
-			<button disabled={act.busy} onclick={() => act.run(() => api.closeTray(drive.id))}>Close tray</button>
+		{:else if tray === 'closing' || (drive.status === 'tray_open' && tray !== 'ejecting')}
+			<button disabled={act.busy || !!tray} onclick={() => moveTray('closing')}>{tray ? 'Closing…' : 'Close tray'}</button>
 		{:else if drive.status !== 'error'}
-			<button disabled={act.busy || working} title={working ? 'MakeMKV is using the drive' : undefined} onclick={eject}>Eject</button>
+			<button disabled={act.busy || working || !!tray} title={working ? 'MakeMKV is using the drive' : undefined} onclick={eject}
+				>{tray ? 'Ejecting…' : 'Eject'}</button
+			>
 		{/if}
 		{#if drive.enabled && drive.status === 'disc' && !afterDrive && (!current || ['done', 'cancelled'].includes(current.state))}
 			<button
@@ -341,6 +367,43 @@
 	}
 	.know {
 		align-self: flex-start;
+	}
+	.tray,
+	.tray-problem {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+	}
+	.tray {
+		color: var(--info);
+	}
+	.tray-open {
+		color: var(--warn);
+	}
+	.tray-problem {
+		background: var(--warn-bg);
+		color: var(--warn);
+		border-radius: 9px;
+		padding: 8px 12px;
+	}
+	.spinner {
+		flex: none;
+		width: 12px;
+		height: 12px;
+		border: 2px solid currentColor;
+		border-right-color: transparent;
+		border-radius: 50%;
+		animation: spin 0.9s linear infinite;
+	}
+	@keyframes spin {
+		to {
+			transform: rotate(360deg);
+		}
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.spinner {
+			animation-duration: 3s;
+		}
 	}
 	footer:empty {
 		display: none;

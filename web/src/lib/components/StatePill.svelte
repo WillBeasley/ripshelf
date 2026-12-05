@@ -1,8 +1,8 @@
 <script lang="ts">
-	import type { DriveStatus, JobState } from '../api-types';
+	import type { Drive, DriveStatus, JobState } from '../api-types';
 	import { STATE_LABEL } from '../format';
 
-	let { state, drive }: { state?: JobState | null; drive?: DriveStatus } = $props();
+	let { state, drive, tray }: { state?: JobState | null; drive?: DriveStatus; tray?: Drive['tray_action'] } = $props();
 
 	const DRIVE_LABEL: Record<DriveStatus, string> = {
 		empty: 'Empty',
@@ -20,9 +20,12 @@
 			if (state === 'cancelled') return 'idle';
 			return 'busy';
 		}
+		if (tray || drive === 'not_ready') return 'busy';
 		return drive === 'error' ? 'bad' : 'idle';
 	});
-	const text = $derived(state ? STATE_LABEL[state] : drive ? DRIVE_LABEL[drive] : '');
+	const text = $derived(
+		state ? STATE_LABEL[state] : tray === 'closing' && drive !== 'not_ready' ? 'Closing…' : tray === 'ejecting' ? 'Ejecting…' : drive ? DRIVE_LABEL[drive] : ''
+	);
 </script>
 
 <span class="pill {tone}">{text}</span>
