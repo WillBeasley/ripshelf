@@ -1,5 +1,5 @@
 <script lang="ts">
-	// Settings → System: this UI's address, daily backups, and about ripshelf.
+	// Settings → System: this UI's address, daily backups, the release check, and about ripshelf.
 	import Field from '../Field.svelte';
 	import About from './About.svelte';
 	import type { SettingsForm } from '../form.svelte.ts';
@@ -21,6 +21,7 @@
 			<span class="mono">{view.backups_dir}</span>. The oldest are deleted once there are more than this.
 		{/snippet}
 	</Field>
+	<Field {form} name="update_check" />
 	<p class="small"><a href="/setup">Run the setup again</a> · <a href="/logs">ripshelf log →</a></p>
 </section>
 

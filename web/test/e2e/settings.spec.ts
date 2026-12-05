@@ -30,3 +30,17 @@ test('settings search opens the section a setting is on', async ({ page }) => {
 	await expect(page).toHaveURL(/\/settings\/identify/);
 	await expect(page.locator('#setting-searxng_url')).toBeInViewport();
 });
+
+test('about links the commit and a newer release', async ({ page }) => {
+	await page.goto('/settings/system');
+	const about = page.locator('#setting-about');
+	await expect(about.getByRole('link', { name: '0123456', exact: true })).toHaveAttribute(
+		'href',
+		'https://github.com/WillBeasley/ripshelf/commit/0123456789abcdef0123456789abcdef01234567'
+	);
+	await expect(about.getByRole('link', { name: 'update available: v99.0.0' })).toHaveAttribute(
+		'href',
+		'https://github.com/WillBeasley/ripshelf/releases/tag/v99.0.0'
+	);
+	await expect(page.locator('#setting-update_check').getByRole('checkbox')).toBeChecked();
+});

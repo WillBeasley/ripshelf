@@ -1,11 +1,15 @@
 <script lang="ts">
-	// Settings: The version, and credit to the data sources in use.
+	// Settings: The version, the commit it was built from and whether it's the newest release,
+	// and credit to the data sources in use.
 	import { live } from '#lib/live.svelte.ts';
 	import type { SettingsForm } from '../form.svelte.ts';
 
 	let { form }: { form: SettingsForm } = $props();
 	const f = $derived(form.f);
 	const view = $derived(form.view!);
+	const REPO = 'https://github.com/WillBeasley/ripshelf';
+	const commit = $derived(live.status?.commit ?? null);
+	const release = $derived(live.status?.release);
 
 	// Data sources in use, as saved: ticked in a list with their keys set. TMDB's key is used for
 	// every TV disc and every poster, whatever the lists say. Their terms ask for credit.
@@ -20,8 +24,20 @@
 
 <section class="card stack setting" id="setting-about">
 <h2>About</h2>
-<p class="small muted">
-	ripshelf {live.status?.version ?? ''}{#if live.status?.makemkv_version}
+<p class="small muted version">
+	ripshelf {live.status?.version ?? ''}{#if commit}
+		{' · '}<a class="mono" href="{REPO}/commit/{commit}" target="_blank" rel="noopener" title="Built from commit {commit}"
+			>{commit.slice(0, 7)}</a
+		>{/if}
+	{#if release?.state === 'latest'}
+		<a class="chip ok" href={release.url} target="_blank" rel="noopener" title="The newest release">latest</a>
+	{:else if release?.state === 'update'}
+		<a class="chip warn" href={release.url} target="_blank" rel="noopener" title="Release notes for {release.latest}"
+			>update available: v{release.latest}</a
+		>
+	{:else if release?.state === 'ahead'}
+		<span class="chip" title="Newer than the newest release, v{release.latest}">dev build</span>
+	{/if}{#if live.status?.makemkv_version}
 		{` · MakeMKV ${live.status.makemkv_version}`}{/if}
 </p>
 {#if inUse.has('tmdb')}
@@ -54,6 +70,25 @@
 <style>
 	p {
 		margin: 0;
+	}
+	.version a.mono {
+		color: inherit;
+	}
+	.version .chip {
+		text-transform: none;
+		letter-spacing: 0;
+		margin-left: 4px;
+		text-decoration: none;
+	}
+	.chip.ok {
+		background: var(--ok-bg);
+		color: var(--ok);
+		border-color: transparent;
+	}
+	.chip.warn {
+		background: var(--warn-bg);
+		color: var(--warn);
+		border-color: transparent;
 	}
 	.tmdb {
 		height: 10px;
