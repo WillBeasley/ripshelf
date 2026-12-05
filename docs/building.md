@@ -12,8 +12,10 @@ The [Dockerfile](../Dockerfile) builds the web UI, builds MakeMKV's open-source 
 
 ```sh
 git clone https://github.com/WillBeasley/ripshelf.git && cd ripshelf
-docker build -t localhost/ripshelf:latest .
+docker build -t localhost/ripshelf:latest --build-arg GIT_COMMIT=$(git rev-parse HEAD) .
 ```
+
+`GIT_COMMIT` is optional. Settings → About shows it beside the version (linked to the commit on GitHub), and it's the image's `org.opencontainers.image.revision` label. Left out, the commit shows as unknown. Run from a checkout without Docker, ripshelf asks git itself.
 
 Then tell Compose to use it rather than the registry's image. In the folder holding `compose.yaml`, create a `.env` file:
 
@@ -29,7 +31,7 @@ From the checkout, [compose.build.yaml](../compose.build.yaml) adds `build: .` t
 
 ```sh
 echo RIPSHELF_IMAGE=localhost/ripshelf:latest > .env
-docker compose -f compose.yaml -f compose.build.yaml up -d --build
+GIT_COMMIT=$(git rev-parse HEAD) docker compose -f compose.yaml -f compose.build.yaml up -d --build
 ```
 
 This keeps the stack in the checkout. If it lives in its own folder (for Portainer and similar), build with `docker build` as above instead.
@@ -37,7 +39,7 @@ This keeps the stack in the checkout. If it lives in its own folder (for Portain
 ## Updating
 
 ```sh
-git pull && docker build -t localhost/ripshelf:latest .
+git pull && docker build -t localhost/ripshelf:latest --build-arg GIT_COMMIT=$(git rev-parse HEAD) .
 ```
 
 then `docker compose up -d` in the stack folder (or the `-f compose.yaml -f compose.build.yaml up -d --build` line). As with a pulled image, don't do it in the middle of a rip.

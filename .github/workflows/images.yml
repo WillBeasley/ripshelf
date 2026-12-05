@@ -64,6 +64,7 @@ jobs:
         with:
           context: .
           platforms: ${{ matrix.platform }}
+          build-args: GIT_COMMIT=${{ github.sha }}
           load: true
           tags: localhost/ripshelf:smoke
           # The registry cache lasts from one release to the next (the Actions cache is
@@ -80,6 +81,7 @@ jobs:
         with:
           context: .
           platforms: ${{ matrix.platform }}
+          build-args: GIT_COMMIT=${{ github.sha }}
           labels: ${{ steps.meta.outputs.labels }}
           outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
           cache-from: |

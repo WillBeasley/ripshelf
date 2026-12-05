@@ -132,6 +132,7 @@ jobs:
           context: .
           load: true
           tags: localhost/ripshelf:ci
+          build-args: GIT_COMMIT=${{ github.sha }}
           # images.yml's registry cache too, for the stages main hasn't built lately
           # (such as MakeMKV, after the Actions cache drops it a week unused).
           cache-from: |
