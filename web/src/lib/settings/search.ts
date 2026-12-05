@@ -11,7 +11,7 @@ const EXTRA: { name: string; title: string; section: Section; help: string; keyw
 	{ name: 'private_data', title: 'MakeMKV private data', section: 'drives', help: 'Import _private_data.tar or a firmware dump.', keywords: 'libredrive volume key dump firmware import uhd' },
 	{ name: 'remote_workers', title: 'Remote workers', section: 'workers', help: 'Other machines whose drives rip for this one.', keywords: 'worker token compose add revoke' },
 	{ name: 'hardware', title: 'Hardware on this machine', section: 'transcoding', help: 'GPUs and the encoders that work.', keywords: 'gpu vaapi qsv nvenc encoder' },
-	{ name: 'about', title: 'About ripshelf', section: 'system', help: 'Version and credits.', keywords: 'version licence credits' }
+	{ name: 'about', title: 'About ripshelf', section: 'system', help: 'Version, commit and credits.', keywords: 'version licence credits commit update release latest' }
 ];
 
 // Where a setting shows only when another is on: search shows that one instead.
