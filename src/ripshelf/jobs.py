@@ -85,6 +85,7 @@ from .models import (
     StatusChanged,
     TitleInfo,
     TitleRole,
+    TrayAction,
 )
 from .pendingscans import PendingMixin
 from .proc import WINDOWS
@@ -118,6 +119,12 @@ PROPOSED_CLASH_SCORE = 0.6
 # After an eject, a "disc" status is ignored until the tray is seen open, for at most
 # this long (a remote drive's status is a few seconds old).
 EJECT_SETTLE_S = 20.0
+# How long a tray gets to close (and the disc to start reading) or to open before the card
+# says it didn't. Closing includes a drive's own spin-up, which can take 10 s or more.
+CLOSE_TRAY_WAIT_S = 25.0
+EJECT_WAIT_S = 12.0
+# How often drives are polled while a tray is moving, so the card follows it closely.
+TRAY_POLL_S = 0.5
 # Job problems that are fixed in Settings, not by retrying.
 SETUP_CODES = {"volume_key_unknown", "decrypt_failed", "makemkv_key", "makemkv_missing"}
 # Setup problems shown in the UI but not worth a notification (they are there from the first start).
@@ -153,6 +160,12 @@ class DriveRuntime:
     label: str | None = None  # the disc's label, for a disabled drive (which gets no job)
     audio_cd: bool = False  # the disc its last job started with is a music CD
     ejecting_until: float = 0.0  # ejected, and the tray hasn't been seen open yet
+    # Close or eject was asked for and the drive hasn't been seen to do it yet, since when
+    # (monotonic), and the status it had then. A move not seen in time leaves tray_problem.
+    tray_action: TrayAction | None = None
+    tray_since: float = 0.0
+    tray_from: DriveStatus = DriveStatus.empty
+    tray_problem: str | None = None
     # The disc in the drive is one this job has already ripped, so it got no new job.
     same_disc_as: int | None = None
     status_pending: bool = False
@@ -176,6 +189,7 @@ class Manager(TvMixin, TranscodeMixin, ContributeMixin, ScansMixin, ReadingMixin
         self.drives: dict[str, DriveRuntime] = {}
         self._locks: dict[int, asyncio.Lock] = {}
         self._poller: asyncio.Task | None = None
+        self._poll_now = asyncio.Event()  # set to end the poller's wait early
         self._last_progress: dict[int, float] = {}
         self.makemkv_version: str | None = None
         self.java_missing = False  # a scan said MakeMKV has no Java runtime
@@ -417,14 +431,23 @@ class Manager(TvMixin, TranscodeMixin, ContributeMixin, ScansMixin, ReadingMixin
                 await asyncio.gather(*(self._poll(d) for d in list(self.drives.values())))
             except Exception:
                 log.exception("drive poll failed")
-            await asyncio.sleep(self.s.poll_interval_s)
+            moving = any(d.tray_action for d in self.drives.values())
+            self._poll_now.clear()
+            try:
+                await asyncio.wait_for(self._poll_now.wait(), min(self.s.poll_interval_s, TRAY_POLL_S)
+                                       if moving else self.s.poll_interval_s)
+            except TimeoutError:
+                pass
 
     async def _poll(self, d: DriveRuntime) -> None:
         if d.status_pending:
             return  # a previous status call is stuck (hung drive); don't pile up threads
         status = await self._drive_status(d)
         changed = status != d.status
+        if changed:
+            d.tray_problem = None  # whatever was wrong with the tray, it has moved since
         d.status = status
+        changed = self._tray_settled(d) or changed
         job = self.db.get_job(d.job_id) if d.job_id else None
 
         if status != DriveStatus.disc:
@@ -435,6 +458,8 @@ class Manager(TvMixin, TranscodeMixin, ContributeMixin, ScansMixin, ReadingMixin
                 changed = True
             d.ejecting_until = 0.0
         elif time.monotonic() < d.ejecting_until:
+            if changed:
+                self.publish_drive(d)
             return
         if status in (DriveStatus.empty, DriveStatus.tray_open):
             d.handled_fp = None
@@ -475,6 +500,42 @@ class Manager(TvMixin, TranscodeMixin, ContributeMixin, ScansMixin, ReadingMixin
                 changed = True
         if changed:
             self.publish_drive(d)
+
+    def _tray_settled(self, d: DriveRuntime) -> bool:
+        """End a close or eject once the drive shows it worked, or once it has had long enough.
+        True if the drive's view changed."""
+        if not d.tray_action:
+            return False
+        waited = time.monotonic() - d.tray_since
+        if d.tray_action == "closing":
+            # Reading (not_ready) is the tray shut and the disc spinning up, so wait on to
+            # see whether there's a disc. A tray still open at the end didn't close.
+            if d.status in (DriveStatus.disc, DriveStatus.empty, DriveStatus.error):
+                d.tray_action = None
+            elif waited > CLOSE_TRAY_WAIT_S:
+                d.tray_action = None
+                if d.status == DriveStatus.tray_open:
+                    d.tray_problem = ("The tray didn't close. Check nothing is in its way; slot-load and "
+                                      "laptop drives can't close themselves, so push it shut")
+        else:
+            # An open tray, or the disc gone (drives that can't tell an open tray say empty).
+            if d.status == DriveStatus.tray_open or (
+                    d.status in (DriveStatus.empty, DriveStatus.error) and d.status != d.tray_from):
+                d.tray_action = None
+            elif waited > EJECT_WAIT_S:
+                d.tray_action = None
+                d.tray_problem = ("The drive didn't report the tray opening. If it's still shut, check the "
+                                  "drive; some drives can't say their tray is open")
+        return d.tray_action is None
+
+    def _tray_start(self, d: DriveRuntime, action: TrayAction) -> None:
+        d.tray_action, d.tray_since, d.tray_from, d.tray_problem = action, time.monotonic(), d.status, None
+        self.publish_drive(d)
+        self._poll_now.set()  # so the poller follows the tray from now, not after its usual wait
+
+    def _tray_failed(self, d: DriveRuntime) -> None:
+        d.tray_action = None
+        self.publish_drive(d)
 
     def _ripped_already(self, d: DriveRuntime, qfp: str | None) -> JobRecord | None:
         """An unfinished job on this drive that has already ripped this disc. A disc seen again
@@ -2099,9 +2160,13 @@ class Manager(TvMixin, TranscodeMixin, ContributeMixin, ScansMixin, ReadingMixin
         self._check_enabled(d)
         if d.scan or d.rip:
             raise ValueError("the drive is busy")
+        # Shown on the card at once: a local close takes a few seconds to return, and a
+        # worker's drive is only seen closed at its next heartbeat.
+        self._tray_start(d, "closing")
         try:
             await asyncio.to_thread(self._be(d).close_tray, d.hw.device)
         except OSError as e:
+            self._tray_failed(d)
             raise ValueError(f"the tray didn't close ({e.strerror or e}). Slot-load and laptop drives "
                              "can't close themselves, so push it shut") from None
 
@@ -2111,9 +2176,11 @@ class Manager(TvMixin, TranscodeMixin, ContributeMixin, ScansMixin, ReadingMixin
             self._check_enabled(d)
         if d.scan or d.rip:
             raise ValueError("the drive is busy; cancel the job first")
+        self._tray_start(d, "ejecting")
         try:
             await asyncio.to_thread(self._be(d).eject, d.hw.device)
         except OSError as e:
+            self._tray_failed(d)
             if not quiet:
                 raise ValueError(f"eject failed: {e}") from None
             log.warning("eject %s failed: %s", d.hw.device, e)
@@ -2139,6 +2206,7 @@ class Manager(TvMixin, TranscodeMixin, ContributeMixin, ScansMixin, ReadingMixin
             worker=self.hub.workers[d.remote[0]].name if d.remote and d.remote[0] in self.hub.workers else None,
             name=self.s.drive_name(d.hw.id), display_name=self.drive_label(d.hw.id),
             same_disc_as=d.same_disc_as if d.status == DriveStatus.disc else None,
+            tray_action=d.tray_action, tray_problem=d.tray_problem,
         )
 
     def drive_label(self, drive_id: str) -> str:

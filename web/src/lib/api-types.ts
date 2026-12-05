@@ -876,6 +876,14 @@ export interface Drive {
    * the disc in the drive is one this job has already ripped, so no new job was started for it (POST /drives/{id}/scan rips it again on purpose)
    */
   same_disc_as: number | null;
+  /**
+   * the tray was asked to close or open and the drive hasn't reported the result yet
+   */
+  tray_action: ("closing" | "ejecting") | null;
+  /**
+   * the last close or eject wasn't seen to work in time, and what to check
+   */
+  tray_problem: string | null;
 }
 /**
  * This interface was referenced by `Api`'s JSON-Schema

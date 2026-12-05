@@ -1167,6 +1167,9 @@ class DriveStatus(StrEnum):
     error = "error"
 
 
+TrayAction = Literal["closing", "ejecting"]
+
+
 class Drive(BaseModel):
     id: str
     device: str
@@ -1187,6 +1190,10 @@ class Drive(BaseModel):
     same_disc_as: int | None = Field(
         None, description="the disc in the drive is one this job has already ripped, so no new job was "
                           "started for it (POST /drives/{id}/scan rips it again on purpose)")
+    tray_action: TrayAction | None = Field(
+        None, description="the tray was asked to close or open and the drive hasn't reported the result yet")
+    tray_problem: str | None = Field(
+        None, description="the last close or eject wasn't seen to work in time, and what to check")
 
 
 class DriveNameUpdate(BaseModel):
