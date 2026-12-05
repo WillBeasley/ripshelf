@@ -44,6 +44,7 @@ class Live {
 
 	#eventListeners = new Set<(e: JobEvent) => void>();
 	#source: EventSource | null = null;
+	#started = false;
 
 	get reviewJobs(): Job[] {
 		return Object.values(this.jobs)
@@ -105,10 +106,30 @@ class Live {
 		return this.progress[job.id] ?? job.rip.progress ?? null;
 	}
 
+	// A browser allows only six connections to a server (over plain HTTP), shared by all its
+	// tabs, and each tab's stream holds one for as long as the tab is open. With a few tabs
+	// left open (a phone opens one for every notification tapped) nothing else could load:
+	// panels stayed on "Loading…" and buttons did nothing. So a tab that can't be seen
+	// gives its stream back, and takes it again (loading everything afresh) when it's shown.
 	start() {
-		if (this.#source) return;
-		this.#connect();
+		if (this.#started) return;
+		this.#started = true;
+		document.addEventListener('visibilitychange', this.#follow);
+		window.addEventListener('pageshow', this.#follow);
+		window.addEventListener('pagehide', this.#disconnect);
+		this.#follow();
 	}
+
+	#follow = () => {
+		if (document.hidden) this.#disconnect();
+		else if (!this.#source) this.#connect();
+	};
+
+	#disconnect = () => {
+		this.#source?.close();
+		this.#source = null;
+		this.connected = false;
+	};
 
 	onJobEvent(fn: (e: JobEvent) => void): () => void {
 		this.#eventListeners.add(fn);
@@ -157,14 +178,16 @@ class Live {
 		const es = new EventSource('/api/events');
 		this.#source = es;
 		es.onopen = () => {
+			if (this.#source !== es) return;
 			this.connected = true;
 			// Resync after every (re)connect, because events may have been missed.
 			this.refresh();
 		};
 		es.onerror = () => {
-			this.connected = false;
+			if (this.#source === es) this.connected = false;
 		};
 		es.onmessage = (m) => {
+			if (this.#source !== es) return;
 			let ev: ServerEvent;
 			try {
 				ev = JSON.parse(m.data);

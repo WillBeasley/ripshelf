@@ -7,6 +7,12 @@ from contextlib import contextmanager
 
 from pydantic import BaseModel
 
+# Put on a stalled subscriber's queue in place of what it hadn't read: its stream ends, and
+# the browser's EventSource reconnects and loads everything afresh. Without it the stream
+# went on sending pings and nothing else, so that page never saw another change, and the
+# connection stayed open (a browser allows only six to a server).
+DROPPED = "\0dropped"
+
 
 async def next_item(q: asyncio.Queue, timeout: float, stop: asyncio.Event | None = None):
     """The queue's next item, or None after ``timeout`` seconds or once ``stop`` is set
@@ -33,8 +39,11 @@ class EventBus:
             try:
                 q.put_nowait(data)
             except asyncio.QueueFull:
-                # Drop a stalled client. The browser's EventSource reconnects.
+                # Drop a stalled client, and tell its stream to end.
                 self._subs.discard(q)
+                while not q.empty():
+                    q.get_nowait()
+                q.put_nowait(DROPPED)
 
     @contextmanager
     def subscribe(self):

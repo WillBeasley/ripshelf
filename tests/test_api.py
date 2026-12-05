@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import io
 import json
 import tarfile
@@ -11,7 +12,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from ripshelf.bus import EventBus
+from ripshelf.bus import DROPPED, EventBus
 from ripshelf.dev.fake import FakeDrives
 from ripshelf.main import create_app
 from ripshelf.models import JobUpdated
@@ -319,9 +320,35 @@ def test_event_bus_drops_stalled_subscribers():
         ev = StatusChanged(status=Status(version="x", fake_hardware=True, problems=[], review_count=0))
         bus.publish(ev)
         bus.publish(ev)  # queue full, so the subscriber is dropped, not blocking
-        assert q.qsize() == 1
+        # What it hadn't read is thrown away for the word to stop, so its stream ends.
+        assert q.qsize() == 1 and q.get_nowait() == DROPPED
         assert not bus._subs
     assert JobUpdated.model_fields["type"].default == "job"
+
+
+async def test_a_dropped_event_stream_ends_so_the_browser_reconnects():
+    """A page that fell behind used to keep its stream: pings, never another change, and
+    one of the browser's six connections to ripshelf held for as long as it stayed open."""
+    from types import SimpleNamespace
+
+    from ripshelf.api import events
+    from ripshelf.models import Status, StatusChanged
+
+    bus = EventBus(queue_size=2)
+
+    async def connected():
+        return False
+
+    request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(bus=bus, closing=None)),
+                              is_disconnected=connected)
+    body = (await events(request)).body_iterator
+    assert await anext(body) == "retry: 3000\n\n"
+    ev = StatusChanged(status=Status(version="x", fake_hardware=True, problems=[], review_count=0))
+    for _ in range(3):  # one more than it can hold, while the page isn't reading
+        bus.publish(ev)
+    assert not bus._subs
+    with pytest.raises(StopAsyncIteration):
+        await asyncio.wait_for(anext(body), 5)
 
 
 def test_drive_names(client, settings):

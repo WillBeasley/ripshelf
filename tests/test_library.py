@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import os
@@ -300,6 +301,29 @@ async def test_finalise_shows_the_copy_then_the_check(harness, monkeypatch):
         phases = [p["phase"] for p in bars]
         assert "Copying to library" in phases and phases[-1] == "Verifying the copy"
         assert bars[-1]["fraction"] == 1 and bars[-1]["bytes_done"] == bars[-1]["bytes_total"]
+
+
+async def test_a_copy_saves_its_progress_every_few_seconds_not_every_second(monkeypatch):
+    """The copy's progress used to start a new save clock for every update, so the job was
+    read and written to the database once a second through the whole copy."""
+    from types import SimpleNamespace
+
+    from ripshelf import jobs
+
+    saves = []
+    now = [100.0]
+    fake = SimpleNamespace(_last_progress={}, bus=SimpleNamespace(publish=lambda ev: None),
+                           db=SimpleNamespace(get_job=lambda i: SimpleNamespace(rip=SimpleNamespace()),
+                                              save_job=saves.append))
+    fake._progress = lambda *a: jobs.Manager._progress(fake, *a)
+    on_copy = jobs.Manager._copy_progress(fake, 1, "Copying to library")
+    loop = asyncio.get_running_loop()
+    monkeypatch.setattr(loop, "time", lambda: now[0])
+    for done in range(1, 13):  # an update a second, for twelve seconds
+        now[0] += 1
+        on_copy(done, 100, False)
+        await asyncio.sleep(0)
+    assert len(saves) == 2, "saved at the start and once PROGRESS_SAVE_S had gone by"
 
 
 def test_replace_retries_on_windows_while_the_file_is_open(tmp_path, monkeypatch):

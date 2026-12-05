@@ -1489,13 +1489,14 @@ class Manager(TvMixin, TranscodeMixin, ContributeMixin, ScansMixin, ReadingMixin
         on the job's progress bar. Called from the copying thread."""
         loop = asyncio.get_running_loop()
         started = loop.time()
+        last_save = [0.0]  # one for the whole copy, so the job is saved every PROGRESS_SAVE_S
 
         def on_copy(done: int, total: int, verifying: bool) -> None:
             rate = done / max(loop.time() - started, 1e-6)
             snap = RipProgress(phase="Verifying the copy" if verifying else label, fraction=done / total,
                                bytes_done=done // 2, bytes_total=total // 2, bytes_per_s=rate,
                                eta_s=(total - done) / rate if rate else None)
-            loop.call_soon_threadsafe(self._progress, job_id, snap, [0.0])
+            loop.call_soon_threadsafe(self._progress, job_id, snap, last_save)
         return on_copy
 
     async def _finalise(self, job: JobRecord) -> None:
