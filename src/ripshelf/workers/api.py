@@ -291,7 +291,7 @@ def _live(request: Request, w) -> WorkerLive:
     return WorkerLive(worker_id=w.id, name=w.name, state=w.state(now), seen_ago_s=round(now - w.last_seen, 1),
                       connected_at=_iso(w.connected_at), host=w.host, makemkv_version=w.makemkv_version,
                       drives=[d.hw.id for d in w.drives.values()],
-                      rips=bool(w.drives) and not w.makemkv_eula_pending, transcodes=False,
+                      rips=w.online and bool(w.drives) and not w.makemkv_eula_pending, transcodes=False,
                       encoders=list(w.encoders), shared_scratch=w.shared_scratch,
                       makemkv_eula_pending=w.makemkv_eula_pending, device_problems=list(w.device_problems))
 
