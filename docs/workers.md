@@ -6,6 +6,17 @@ A worker is the same image run as `ripshelf worker`. It owns a machine's optical
 - **Files.** Rips are uploaded to the controller over HTTP. On the same host they can instead be written straight into the controller's scratch folder, if it's mounted at the same path. Each uploaded file is capped at the most its kind of disc can hold (10 GB for a DVD, 55 GB for a Blu-ray, 110 GB for a 4K Blu-ray, 140 GB otherwise).
 - **If a worker goes quiet.** A short network drop ends nothing, because the worker retries until the controller answers. After 45 s without a heartbeat its jobs fail with that reason, ready to retry. When the worker is back, it stops the rips the controller gave up on and deletes their files, so the drive is free for the retry.
 
+## Seeing how workers are doing
+
+Settings → Workers shows this machine and every worker, refreshed every few seconds while the page is open:
+
+- **State.** Online, *late* once three heartbeats (15 s) are missed, and offline after 45 s, when its jobs fail. With how long ago it was last heard from.
+- **The machine.** Host name, operating system (in a container, the image's), ripshelf version (flagged when it differs from the controller's), the MakeMKV version from its latest scan, and how long ripshelf has been up there.
+- **Load.** CPU use and load average, memory in use, and free space in its scratch folder. A worker reads these itself with the standard library (`/proc` on Linux; on Windows only memory and disk), and sends them with each heartbeat.
+- **What it does.** Whether it rips, whether it transcodes (only the controller does), the video encoders it found, and each of its drives by name with its disc, job and rip progress.
+
+Workers on the shared token (such as per-drive workers on the same host) are listed too. A worker older than this page sends none of the machine details, so they show as unknown until it's updated.
+
 ## Add a remote worker
 
 1. **On the controller**, go to Settings → Workers, give it a name and click **Add remote worker**. The token is shown once, inside a ready-to-paste compose file.
