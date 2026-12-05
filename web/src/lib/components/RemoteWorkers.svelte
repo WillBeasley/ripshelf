@@ -3,6 +3,12 @@
 	import { api } from '#lib/api.ts';
 	import { Action } from '#lib/actions.svelte.ts';
 	import { when } from '#lib/format.ts';
+	import WorkerCard from './WorkerCard.svelte';
+
+	// Every few seconds while the page can be seen, for each worker's load and last heartbeat.
+	// Drives and jobs come from the live stream already, so this is no second stream (a browser
+	// allows only six connections to a server, across its tabs). A hidden tab stops asking.
+	const POLL_MS = 5000;
 
 	const act = new Action();
 	let list = $state<RemoteWorkers | null>(null);
@@ -10,13 +16,56 @@
 	let controllerUrl = $state('');
 	let created = $state<NewRemoteWorker | null>(null);
 	let copied = $state(false);
+	let fetchedAt = $state(Date.now());
+	let now = $state(Date.now());
+	let pollError = $state<string | null>(null);
 
 	async function load() {
-		list = (await act.run(() => api.remoteWorkers())) ?? list;
+		const r = await act.run(() => api.remoteWorkers());
+		if (r) {
+			list = r;
+			fetchedAt = Date.now();
+		}
 	}
+
+	// A background refresh: doesn't make the buttons busy, or replace an error they showed.
+	async function poll() {
+		try {
+			list = await api.remoteWorkers();
+			fetchedAt = Date.now();
+			pollError = null;
+		} catch (e) {
+			pollError = e instanceof Error ? e.message : String(e);
+		}
+	}
+
 	$effect(() => {
 		load();
+		let pollTimer: ReturnType<typeof setInterval> | null = null;
+		let tickTimer: ReturnType<typeof setInterval> | null = null;
+		const follow = () => {
+			if (pollTimer) clearInterval(pollTimer);
+			if (tickTimer) clearInterval(tickTimer);
+			pollTimer = tickTimer = null;
+			if (document.hidden) return;
+			poll();
+			pollTimer = setInterval(poll, POLL_MS);
+			tickTimer = setInterval(() => (now = Date.now()), 1000);
+		};
+		follow();
+		document.addEventListener('visibilitychange', follow);
+		return () => {
+			document.removeEventListener('visibilitychange', follow);
+			if (pollTimer) clearInterval(pollTimer);
+			if (tickTimer) clearInterval(tickTimer);
+		};
 	});
+
+	// Seconds since a worker was last heard from, counting on between fetches.
+	function seen(s: number | null | undefined): number | null {
+		return s == null ? null : s + Math.max(0, now - fetchedAt) / 1000;
+	}
+	const nowS = $derived(now / 1000);
 
 	async function add(e: SubmitEvent) {
 		e.preventDefault();
@@ -51,7 +100,7 @@
 
 <section class="card stack">
 	<div class="spread">
-		<h2>Remote workers</h2>
+		<h2>Machines</h2>
 		<span class="chip" title="Added and revoked with their own buttons, not with Save">Saved straight away</span>
 	</div>
 	<p class="small muted">
@@ -61,21 +110,30 @@
 	</p>
 
 	{#if list}
-		{#each list.workers as w (w.id)}
-			<div class="spread">
-				<div>
-					<strong>{w.name}</strong>
-					<span class="small muted mono">{w.worker_id}</span>
-					{#if w.online}<span class="chip">online</span>{/if}
-					<div class="small muted">
-						added {when(w.created_at)} · last seen {w.last_seen_at ? when(w.last_seen_at) : 'never'}
-					</div>
-				</div>
-				<button type="button" onclick={() => revoke(w.id, w.name)} disabled={act.busy}>Revoke</button>
-			</div>
-		{:else}
-			<p class="small muted">None added yet.</p>
-		{/each}
+		{#if pollError}<p class="small error-text">Couldn't refresh: {pollError}</p>{/if}
+		<div class="machines">
+			{#if list.this_machine}
+				<WorkerCard w={list.this_machine} name="This machine" seen={0} {nowS} />
+			{/if}
+			{#each list.workers as w (w.id)}
+				<WorkerCard w={w.live} name={w.name} workerId={w.worker_id} seen={seen(w.live?.seen_ago_s)} {nowS}>
+					{#snippet meta()}
+						added {when(w.created_at)} · token last used {w.last_seen_at ? when(w.last_seen_at) : 'never'}
+					{/snippet}
+					{#snippet actions()}
+						<button type="button" onclick={() => revoke(w.id, w.name)} disabled={act.busy}>Revoke</button>
+					{/snippet}
+				</WorkerCard>
+			{/each}
+			{#each list.shared as w (w.worker_id)}
+				<WorkerCard {w} name={w.name} workerId={w.worker_id} seen={seen(w.seen_ago_s)} {nowS}>
+					{#snippet meta()}on the shared token{/snippet}
+				</WorkerCard>
+			{/each}
+		</div>
+		{#if !list.workers.length && !list.shared.length}
+			<p class="small muted">No remote workers added yet.</p>
+		{/if}
 		{#if list.shared_token}
 			<p class="small muted">
 				A shared token (RIPSHELF_WORKER_TOKEN or the token file) is set too, and works for any worker,
@@ -135,6 +193,12 @@
 		overflow-x: auto;
 		white-space: pre;
 		max-width: 100%;
+	}
+	.machines {
+		display: flex;
+		flex-direction: column;
+		gap: 10px;
+		min-width: 0;
 	}
 	.new {
 		border-top: 1px solid var(--border);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Candidate, Job, ScanClock } from '#lib/api-types.ts';
-import { duration, eta, gb, gbPerMin, guessTitle, jobTitle, kindLabel, percent, scanTimeLeft, size, via } from '#lib/format.ts';
+import { ago, duration, eta, gb, gbPerMin, guessTitle, jobTitle, kindLabel, percent, scanTimeLeft, size, uptime, via } from '#lib/format.ts';
 
 // Just the parts of a job these read.
 function job(over: Partial<Job> = {}): Job {
@@ -42,6 +42,22 @@ describe('times', () => {
 		expect(eta(14 * 60 + 20)).toBe('14 min');
 		expect(eta(95 * 60)).toBe('1 h 35 min');
 		expect(eta(Infinity)).toBe('–');
+	});
+
+	it('says how long ago a worker was heard from', () => {
+		expect(ago(1.2)).toBe('just now');
+		expect(ago(42.9)).toBe('42 s ago');
+		expect(ago(185)).toBe('3 min ago');
+		expect(ago(7300)).toBe('2 h ago');
+		expect(ago(86400)).toBe('1 day ago');
+		expect(ago(null)).toBe('never');
+	});
+
+	it('says how long a machine has been up', () => {
+		expect(uptime(20)).toBe('1 min');
+		expect(uptime(3 * 3600 + 20 * 60)).toBe('3 h 20 min');
+		expect(uptime(6 * 86400 + 5)).toBe('6 days');
+		expect(uptime(null)).toBe('unknown');
 	});
 
 	it('never rounds a percentage up to 100', () => {
