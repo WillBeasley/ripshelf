@@ -503,6 +503,11 @@ class Settings(BaseSettings):
     backup_keep: Annotated[int, Field(ge=0, le=365), UI(
         "system", "Daily backups to keep", "The database, settings and MakeMKV data. 0 turns them off.",
         keywords="database settings makemkv")] = 7
+    # Asks GitHub's API for the newest release (releases.py), so About can say if this is it.
+    update_check: Annotated[bool, UI(
+        "system", "Check GitHub for a newer ripshelf",
+        "Twice a day, from GitHub's public API. Only the newest release's version is fetched.",
+        keywords="update release latest version upgrade")] = True
 
     @property
     def settings_file(self) -> Path:

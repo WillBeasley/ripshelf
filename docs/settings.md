@@ -23,7 +23,7 @@ Settings has nine sections, each at its own address (`/settings/identify` and so
 | **Transcoding** | whether and what to transcode, the encoder and quality, the hardware found. Advanced: codecs, cropping, transcodes at once, the GPU |
 | **Notifications** | Pushover, which events notify, batching, and this browser's alert sound |
 | **Workers** | remote workers, and what they take from this machine |
-| **System** | this UI's address (for notification links), daily backups, about ripshelf |
+| **System** | this UI's address (for notification links), daily backups, checking for a newer release, about ripshelf (the version, the commit it was built from, and whether it's the newest release) |
 
 - **Wider than a phone,** a sidebar lists the sections. A dot marks a section with changes not saved yet, and **!** one a setup problem points to. On a phone, Settings opens on the list of sections, each with a line on what it's set to.
 - **Search** at the top of the sidebar (or the phone's list) finds a setting by its name or what it's about, and jumps to it, opening its Advanced fold or media server if need be. A link to `/settings/<section>#setting-<name>` does the same.
@@ -120,6 +120,7 @@ In a container `ripshelf.env` lives in `/data`. Outside a container it's in the 
 | `RIPSHELF_TV_RIP_EXTRAS` | on | TV titles that look like extras start as Extra in review. Off, they start as Skip |
 | `RIPSHELF_TV_UNMATCHED` | `extras` | where a TV disc's extras go when the cover scan doesn't name them: `extras` (the show's extras folder), `specials` (Season 00, numbered after the specials already there) or `skip` (not copied to the library, and named extras aren't either). "TV extras go" in Settings → Library and filing |
 | `RIPSHELF_BACKUP_KEEP` | 7 | [daily backups](#daily-backups) kept, 0 turns them off (Settings → System) |
+| `RIPSHELF_UPDATE_CHECK` | on | ask GitHub's public API twice a day for the newest ripshelf release, so Settings → System → About can say whether this is it. Offline, it says nothing |
 | `RIPSHELF_PUBLIC_URL` | none | this UI's address, used in notification links. Its name is also one the UI may be opened by and changes may come from, as through a reverse proxy ([installation.md](installation.md#behind-a-reverse-proxy)) |
 | `RIPSHELF_PUSHOVER_USER_KEY` / `PUSHOVER_APP_TOKEN` / `PUSHOVER_DEVICE` | none | notifications (Pushover only) |
 | `RIPSHELF_NOTIFY_EVENTS` | `{"disc": null, "review": 1, "exists": 1, "ripped": 0, "transcoded": null, "copied": null, "done": 0, "failed": 1, "setup": 0}` | which events notify, with their Pushover priority (-2 to 1). `null` is off, and an event left out gets its default ([how-it-works.md](how-it-works.md#notifications)) |
