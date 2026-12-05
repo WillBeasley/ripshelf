@@ -1184,6 +1184,9 @@ class Drive(BaseModel):
     disc_label: str | None = Field(None, description="the disc's label, for a disabled drive (no job is made)")
     name: str | None = Field(None, description="the name given to the drive in the UI, if any")
     display_name: str = Field("", description="the name, else vendor and model")
+    same_disc_as: int | None = Field(
+        None, description="the disc in the drive is one this job has already ripped, so no new job was "
+                          "started for it (POST /drives/{id}/scan rips it again on purpose)")
 
 
 class DriveNameUpdate(BaseModel):
