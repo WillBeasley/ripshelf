@@ -126,6 +126,12 @@ COPY src/ src/
 COPY --from=web /web/build/ src/ripshelf/static/
 RUN pip install --no-deps --no-build-isolation . && pip check && rm -rf /app/src
 
+# The commit built from, shown beside the version in Settings → About. Last, so a new
+# commit rebuilds nothing above. Unset (a plain docker build), it shows as unknown.
+ARG GIT_COMMIT=
+ENV RIPSHELF_GIT_COMMIT=$GIT_COMMIT
+LABEL org.opencontainers.image.revision=$GIT_COMMIT
+
 # Mount points. The MakeMKV homes (one per drive, holding _private_data.tar)
 # live under /data/makemkv, so they persist with the database. /backups is a
 # bind mount too, but not a VOLUME: if it isn't mounted the UI says so.

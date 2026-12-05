@@ -18,7 +18,6 @@ import dataclasses
 import hashlib
 import io
 import json
-import os
 import platform
 import re
 import sqlite3
@@ -31,8 +30,8 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from . import __version__, applog, proc
-from .config import SECRETS, install_dir
+from . import __version__, applog, buildinfo, proc
+from .config import SECRETS
 
 if TYPE_CHECKING:
     from .jobs import Manager
@@ -178,20 +177,6 @@ def job_log(data_dir: Path, job_id: int, start: datetime, end: datetime) -> tupl
 # --- versions ----------------------------------------------------------------------
 
 
-def _git_sha() -> str | None:
-    if sha := os.environ.get("RIPSHELF_GIT_SHA"):
-        return sha
-    root = install_dir()
-    if not (root / ".git").exists():
-        return None
-    try:
-        out = subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"], capture_output=True, text=True,
-                             timeout=5, check=False)
-    except (OSError, subprocess.SubprocessError):
-        return None
-    return out.stdout.strip() or None
-
-
 def _tool_version(command: str, *args: str) -> str | None:
     """The first line a program prints with its version flag."""
     try:
@@ -217,7 +202,7 @@ def versions(manager: Manager, job_makemkv: str | None) -> dict:
     db = manager.db.conn
     return {
         "ripshelf": __version__,
-        "git_sha": _git_sha(),
+        "git_sha": buildinfo.commit(),
         "makemkv_this_job": job_makemkv,
         "makemkv_latest_scan": manager.makemkv_version,
         "ffmpeg": _tool_version(s.ffmpeg, "-version"),
