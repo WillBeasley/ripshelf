@@ -344,3 +344,50 @@ async def test_tv_confirm_with_the_disc_out_and_titles_missing_is_refused(harnes
             with pytest.raises(ValueError, match="aren't ripped yet"):
                 await h.m.tv_confirm(job.id, [])
             assert h.job(job.id).state == JobState.checking
+
+
+# --- the same disc in two jobs ----------------------------------------------------------------
+
+
+@pytest.mark.slow
+async def test_the_same_disc_twice_copies_once_then_asks(harness, keyed, settings, monkeypatch):
+    """A disc ripped again (here put back in while its first job was still copying) made a
+    second job copying to the same file at the same time: one failed "checksum mismatch",
+    the other found its temporary file gone. The second now waits, then asks."""
+    import threading
+
+    from ripshelf import library
+
+    real, gate, copying, calls = library.copy_verified, threading.Event(), threading.Event(), []
+
+    def held(src, dst, *a, **k):
+        calls.append(dst)
+        if len(calls) == 1:  # the first job's copy, until the second is waiting for it
+            copying.set()
+            assert gate.wait(30)
+        return real(src, dst, *a, **k)
+
+    monkeypatch.setattr(library, "copy_verified", held)
+    with respx.mock(assert_all_called=False) as router:
+        moonlit_orchard(router)
+        async with harness(PM) as h:
+            first = await h.wait_job(lambda j: j.state == JobState.finalising)
+            await until(copying.is_set, what="the first copy to start")
+            drive = next(d for d in h.m.drives.values() if d.hw.device == PM)
+            if PM in h.backend.present:
+                await h.m.eject(drive.hw.id)
+            await h.insert(PM)
+            second = await until(lambda: next((j for j in h.db.list_jobs() if j.id != first.id
+                                               and j.step and j.step.label == "Waiting to copy"), None),
+                                 what="the second job to wait for the first's copy")
+            assert any(f"Waiting for job {first.id} to finish copying" in e.message for e in h.db.events(second.id))
+            await asyncio.sleep(0.5)
+            assert len(calls) == 1, "the second job copies nothing while the first copies"
+            gate.set()
+            await until(lambda: h.job(first.id).state == JobState.done, what="the first job to finish")
+            clash = await until(lambda: (j := h.job(second.id)).state == JobState.clash and j,
+                                what="the second job to ask")
+            assert [f.path for f in clash.clash.files] == [str(film(settings))]
+            assert len(calls) == 1
+    assert film(settings).is_file()
+    assert not list(film(settings).parent.glob(".*.partial"))

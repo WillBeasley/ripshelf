@@ -189,6 +189,12 @@ class VerifyError(Exception):
 CopyProgress = Callable[[int, int, bool], None]
 
 
+def partial_path(dst: Path) -> Path:
+    """A hidden name to build ``dst`` under, its own to this copy: two copies to the same
+    file once shared one, and each wrote over (and removed) the other's."""
+    return dst.with_name(f".{dst.name}.{secrets.token_hex(4)}.partial")
+
+
 def copy_verified(src: Path, dst: Path, on_progress: CopyProgress | None = None,
                   overwrite: bool = False) -> str:
     """Copy with checksum verification; returns the SHA-256. Blocking (run in a thread).
@@ -200,7 +206,7 @@ def copy_verified(src: Path, dst: Path, on_progress: CopyProgress | None = None,
     if dst.exists() and not overwrite:
         raise FileExistsError(f"{dst} already exists")
     dst.parent.mkdir(parents=True, exist_ok=True)
-    partial = dst.with_name(f".{dst.name}.partial")
+    partial = partial_path(dst)
     h = hashlib.sha256()
     done = 0
     try:
@@ -250,8 +256,7 @@ def copy_tree_verified(src: Path, dst: Path, on_progress: CopyProgress | None = 
         raise FileExistsError(f"{dst} already exists")
     files = sorted(p for p in src.rglob("*") if p.is_file())
     total = sum(p.stat().st_size for p in files) or 1
-    partial = dst.with_name(f".{dst.name}.partial")
-    shutil.rmtree(partial, ignore_errors=True)
+    partial = partial_path(dst)
     hashes: dict[str, str] = {}
     base = 0
     try:
