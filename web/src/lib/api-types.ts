@@ -199,6 +199,8 @@ export interface Api {
   VisionModels?: VisionModels;
   WebResult?: WebResult;
   WebSearchRequest?: WebSearchRequest;
+  WorkerHost?: WorkerHost;
+  WorkerLive?: WorkerLive;
 }
 /**
  * An audio track the box lists.
@@ -2118,6 +2120,107 @@ export interface RemoteWorker {
    */
   last_seen_at: string | null;
   online: boolean;
+  /**
+   * as it is now, if it has connected since the controller started
+   */
+  live: WorkerLive | null;
+}
+/**
+ * A machine whose drives rip for this one, as it is now: this machine, or a connected worker.
+ *
+ * This interface was referenced by `Api`'s JSON-Schema
+ * via the `definition` "WorkerLive".
+ */
+export interface WorkerLive {
+  /**
+   * RIPSHELF_WORKER_ID, or "controller" for this machine
+   */
+  worker_id: string;
+  name: string;
+  /**
+   * the controller itself, with its own drives
+   */
+  this_machine: boolean;
+  /**
+   * late: no heartbeat for a while; offline once the controller gives up (its runs fail)
+   */
+  state: "online" | "late" | "offline";
+  /**
+   * seconds since its last heartbeat or poll, by the controller's clock
+   */
+  seen_ago_s: number | null;
+  /**
+   * when it last registered
+   */
+  connected_at: string | null;
+  host: WorkerHost;
+  /**
+   * from its latest disc scan since the controller started
+   */
+  makemkv_version: string | null;
+  /**
+   * its drives' ids, as in /api/drives
+   */
+  drives: string[];
+  /**
+   * it is online, has drives, and MakeMKV's licence is accepted there
+   */
+  rips: boolean;
+  /**
+   * transcoding is on (only the controller transcodes)
+   */
+  transcodes: boolean;
+  /**
+   * the video encoders it found (a worker's, or this machine's, once checked)
+   */
+  encoders: string[];
+  shared_scratch: boolean;
+  makemkv_eula_pending: boolean;
+  device_problems: string[];
+}
+/**
+ * What a machine running ripshelf says about itself (workers/sysinfo.py). Sent by a worker with
+ * its registration and heartbeats; an older worker sends none of it, so every field may be missing.
+ *
+ * This interface was referenced by `Api`'s JSON-Schema
+ * via the `definition` "WorkerHost".
+ */
+export interface WorkerHost {
+  /**
+   * ripshelf's version there
+   */
+  version: string | null;
+  hostname: string | null;
+  /**
+   * the operating system (in a container, the image's)
+   */
+  os: string | null;
+  cpu_count: number | null;
+  /**
+   * load average over a minute (not on Windows)
+   */
+  load_1m: number | null;
+  /**
+   * how busy the CPUs were since the last heartbeat (Linux)
+   */
+  cpu_percent: number | null;
+  /**
+   * bytes
+   */
+  memory_total: number | null;
+  /**
+   * bytes
+   */
+  memory_available: number | null;
+  /**
+   * bytes free where rips are written
+   */
+  scratch_free: number | null;
+  scratch_total: number | null;
+  /**
+   * when ripshelf started there (Unix time)
+   */
+  started_at: number | null;
 }
 /**
  * This interface was referenced by `Api`'s JSON-Schema
@@ -2402,6 +2505,14 @@ export interface RemoteWorkers {
    * the shared RIPSHELF_WORKER_TOKEN (or token file) is set
    */
   shared_token: boolean;
+  /**
+   * the controller and its own drives
+   */
+  this_machine: WorkerLive | null;
+  /**
+   * connected workers with no token of their own (the shared token), such as per-drive workers on this host
+   */
+  shared: WorkerLive[];
 }
 /**
  * This interface was referenced by `Api`'s JSON-Schema

@@ -46,6 +46,26 @@ export function when(iso: string | null | undefined): string {
 	return `${d.toLocaleDateString([], { day: 'numeric', month: 'short' })} ${time}`;
 }
 
+// How long ago, roughly: "just now", "40 s ago", "3 min ago", "2 h ago", "5 days ago".
+export function ago(s: number | null | undefined): string {
+	if (s == null || !isFinite(s)) return 'never';
+	if (s < 3) return 'just now';
+	if (s < 60) return `${Math.floor(s)} s ago`;
+	if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+	if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+	const d = Math.floor(s / 86400);
+	return `${d} day${d === 1 ? '' : 's'} ago`;
+}
+
+// How long something has been up: "45 min", "3 h 20 min", "6 days".
+export function uptime(s: number | null | undefined): string {
+	if (s == null || !isFinite(s) || s < 0) return 'unknown';
+	if (s < 3600) return `${Math.max(1, Math.floor(s / 60))} min`;
+	if (s < 86400) return `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min`;
+	const d = Math.floor(s / 86400);
+	return `${d} day${d === 1 ? '' : 's'}`;
+}
+
 export const STATE_LABEL: Record<JobState, string> = {
 	detected: 'Detected',
 	scanning: 'Scanning',

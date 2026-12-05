@@ -44,3 +44,17 @@ test('about links the commit and a newer release', async ({ page }) => {
 	);
 	await expect(page.locator('#setting-update_check').getByRole('checkbox')).toBeChecked();
 });
+
+test('workers shows this machine and a remote worker as they are now', async ({ page, request }) => {
+	const added = await request.post('/api/remote-workers', { data: { name: 'Lighthouse PC' } });
+	expect(added.ok()).toBeTruthy();
+	await page.goto('/settings/workers');
+	const me = page.locator('article[data-worker="controller"]');
+	await expect(me.getByText('Online')).toBeVisible();
+	await expect(me.getByText(/^Host /)).not.toContainText('unknown');
+	// Its drives come from the live state, by name.
+	await expect(me.locator('.drives li').first()).toBeVisible();
+	const remote = page.locator('article[data-worker="lighthouse-pc"]');
+	await expect(remote.getByText('Not connected')).toBeVisible();
+	await expect(remote.getByRole('button', { name: 'Revoke' })).toBeVisible();
+});

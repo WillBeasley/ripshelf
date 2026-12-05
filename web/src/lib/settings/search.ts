@@ -9,7 +9,7 @@ export type Hit = { name: string; title: string; section: Section; sectionTitle:
 const EXTRA: { name: string; title: string; section: Section; help: string; keywords: string }[] = [
 	{ name: 'alert_sound', title: 'Alert sound', section: 'notifications', help: 'This device only.', keywords: 'chime browser beep' },
 	{ name: 'private_data', title: 'MakeMKV private data', section: 'drives', help: 'Import _private_data.tar or a firmware dump.', keywords: 'libredrive volume key dump firmware import uhd' },
-	{ name: 'remote_workers', title: 'Remote workers', section: 'workers', help: 'Other machines whose drives rip for this one.', keywords: 'worker token compose add revoke' },
+	{ name: 'remote_workers', title: 'Machines and remote workers', section: 'workers', help: 'This machine and the others whose drives rip for it, as they are now.', keywords: 'remote worker token compose add revoke online offline last seen load cpu memory scratch version drives' },
 	{ name: 'hardware', title: 'Hardware on this machine', section: 'transcoding', help: 'GPUs and the encoders that work.', keywords: 'gpu vaapi qsv nvenc encoder' },
 	{ name: 'about', title: 'About ripshelf', section: 'system', help: 'Version, commit and credits.', keywords: 'version licence credits commit update release latest' }
 ];
