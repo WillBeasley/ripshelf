@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Drive, Job, RipProgress } from '#lib/api-types.ts';
 import { isAfterDrive, live } from '#lib/live.svelte.ts';
 
@@ -75,5 +75,64 @@ describe('live state', () => {
 		live.upsertDrive({ id: 'fake-pioneer', display_name: 'Bottom bay', job_id: null } as Drive);
 		expect(live.drives).toHaveLength(1);
 		expect(live.jobFor(live.drives[0])).toBeNull();
+	});
+});
+
+describe('the event stream', () => {
+	// What a browser gives a page: one stream to /api/events, and whether the tab is seen.
+	class FakeSource {
+		static all: FakeSource[] = [];
+		closed = false;
+		onopen: (() => void) | null = null;
+		onerror: (() => void) | null = null;
+		onmessage: ((m: { data: string }) => void) | null = null;
+		constructor(public url: string) {
+			FakeSource.all.push(this);
+		}
+		close() {
+			this.closed = true;
+		}
+	}
+	const open = () => FakeSource.all.filter((s) => !s.closed);
+
+	it('gives its connection back while the tab is hidden, and loads afresh when shown', () => {
+		const doc = Object.assign(new EventTarget(), { hidden: false });
+		const win = new EventTarget();
+		vi.stubGlobal('document', doc);
+		vi.stubGlobal('window', win);
+		vi.stubGlobal('EventSource', FakeSource);
+		const refresh = vi.spyOn(live, 'refresh').mockResolvedValue();
+		try {
+			live.start();
+			live.start(); // the layout may run again; still one stream
+			expect(open()).toHaveLength(1);
+			open()[0].onopen?.();
+			expect(live.connected).toBe(true);
+			expect(refresh).toHaveBeenCalledTimes(1);
+
+			doc.hidden = true;
+			doc.dispatchEvent(new Event('visibilitychange'));
+			expect(open()).toHaveLength(0);
+			expect(live.connected).toBe(false);
+			// A late event from the closed stream changes nothing.
+			const old = FakeSource.all[0];
+			old.onopen?.();
+			expect(live.connected).toBe(false);
+
+			doc.hidden = false;
+			doc.dispatchEvent(new Event('visibilitychange'));
+			expect(open()).toHaveLength(1);
+			open()[0].onopen?.();
+			expect(refresh).toHaveBeenCalledTimes(2);
+
+			// Leaving the page (or it going into the back-forward cache) closes it too.
+			win.dispatchEvent(new Event('pagehide'));
+			expect(open()).toHaveLength(0);
+			win.dispatchEvent(new Event('pageshow'));
+			expect(open()).toHaveLength(1);
+		} finally {
+			refresh.mockRestore();
+			vi.unstubAllGlobals();
+		}
 	});
 });

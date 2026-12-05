@@ -25,7 +25,7 @@ from . import (
     transcode,
 )
 from . import shelf as shelf_mod
-from .bus import next_item
+from .bus import DROPPED, next_item
 from .config import EDITABLE, FOLDERS, REQUIRED_FOLDERS, SECRETS, VISION_MODELS, Settings
 from .identify import catalogue
 from .makemkv import files as mkfiles
@@ -1298,6 +1298,8 @@ async def events(request: Request):
                 if await request.is_disconnected() or (closing and closing.is_set()):
                     break
                 data = await next_item(q, SSE_HEARTBEAT_S, closing)
+                if data == DROPPED:
+                    break
                 if data is not None:
                     yield f"data: {data}\n\n"
                 elif not (closing and closing.is_set()):
