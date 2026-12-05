@@ -10,6 +10,7 @@ import asyncio
 import hashlib
 import os
 import shutil
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -70,26 +71,48 @@ DRIVES = {
 
 
 class FakeDrives:
-    def __init__(self, present: set[str] | None = None):
+    """With ``trays`` (RIPSHELF_FAKE_TRAYS=1), the trays move as real ones do: Eject leaves the
+    tray open, closing it takes ``tray_s`` seconds, and the drive then reads ("not ready") for
+    ``tray_s`` more. Without it, an ejected drive is just empty."""
+
+    def __init__(self, present: set[str] | None = None, trays: bool | None = None, tray_s: float = 1.5):
         self.present = set(DRIVES) if present is None else present
         self.swapped: dict[str, str] = {}  # device -> label of a different disc put in
         self.audio_cds: set[str] = set()  # devices with a music CD put in
+        self.trays = os.environ.get("RIPSHELF_FAKE_TRAYS") == "1" if trays is None else trays
+        self.tray_s = tray_s
+        self.open: set[str] = set()  # devices with the tray open
+        self.reading_until: dict[str, float] = {}  # device -> when a just-closed drive is ready
 
     def discover(self, uhd_models: list[str]) -> list[DriveHw]:
         return [hw for hw, _ in DRIVES.values()]
 
     def status(self, device: str) -> DriveStatus:
+        if device in self.open:
+            return DriveStatus.tray_open
+        if time.monotonic() < self.reading_until.get(device, 0.0):
+            return DriveStatus.not_ready
         return DriveStatus.disc if device in self.present else DriveStatus.empty
 
     def eject(self, device: str) -> None:
         self.present.discard(device)
+        if self.trays:
+            self.open.add(device)
 
     def close_tray(self, device: str) -> None:
-        pass  # fake trays are never open, and an ejected fake drive is just empty
+        # Without trays, a fake tray is never open, and an ejected fake drive is just empty.
+        if device in self.open:
+            time.sleep(self.tray_s)  # called in a thread, as the real ioctl is, which returns once shut
+            self.open.discard(device)
+            self.reading_until[device] = time.monotonic() + self.tray_s
 
     def insert(self, device: str, label: str | None = None, audio_cd: bool = False) -> None:
-        """Put the drive's disc back in, or (with ``label``) a different disc, or a music CD."""
+        """Put the drive's disc back in, or (with ``label``) a different disc, or a music CD. With
+        trays, an open tray is shut behind it, and the drive reads for a moment."""
         self.present.add(device)
+        if device in self.open:
+            self.open.discard(device)
+            self.reading_until[device] = time.monotonic() + self.tray_s
         if audio_cd:
             self.audio_cds.add(device)
         else:

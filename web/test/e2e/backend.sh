@@ -15,6 +15,8 @@ export RIPSHELF_SCAN_TIMEOUT_S=5 RIPSHELF_POLL_INTERVAL_S=1
 export RIPSHELF_FAKE_RIP_SECONDS=2 RIPSHELF_FAKE_VISION_SECONDS=0
 # The fake UHD disc claims 58 GB, more than a CI runner has free.
 export RIPSHELF_FAKE_ROOMY_DISK=1
+# Eject leaves the tray open, and closing it takes a moment, as on real drives.
+export RIPSHELF_FAKE_TRAYS=1
 export RIPSHELF_SCANNER_ENABLED=1 RIPSHELF_SCANNER_URL="http://127.0.0.1:$RIPSHELF_PORT/fake-escl/eSCL"
 export RIPSHELF_VISION_MODE=struggles RIPSHELF_VISION_MODEL=fake-vl
 export RIPSHELF_VISION_URL="http://127.0.0.1:$RIPSHELF_PORT/fake-vision"
