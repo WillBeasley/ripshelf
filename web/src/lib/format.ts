@@ -1,4 +1,4 @@
-import type { Job, JobState, ScanClock } from './api-types';
+import type { Job, JobState, RipProgress, ScanClock } from './api-types';
 
 // Binary units labelled GB, as MakeMKV prints them.
 export function gb(bytes: number | null | undefined, digits = 1): string {
@@ -16,6 +16,27 @@ export function size(bytes: number | null | undefined): string {
 export function gbPerMin(bytesPerS: number | null | undefined): string {
 	if (!bytesPerS) return '–';
 	return `${((bytesPerS * 60) / 1024 ** 3).toFixed(2)} GB/min`;
+}
+
+// A multiple, as a drive's speed is given ("6.1×", "12×").
+export function times(x: number | null | undefined): string {
+	if (!x) return '–';
+	return `${x < 10 ? x.toFixed(1) : x.toFixed(0)}×`;
+}
+
+/** How fast a rip or transcode goes: the drive's × (a multiple of the disc's 1× rate) and
+ * frames a second, or times real time when the frame rate isn't known. GB/min when neither
+ * is known, and in the tooltip. */
+export function speed(p: Pick<RipProgress, 'bytes_per_s' | 'read_x' | 'realtime_x' | 'fps'>): { text: string; title: string } {
+	const frames = p.fps ? `${Math.round(p.fps)} fps` : p.realtime_x ? `${times(p.realtime_x)} real time` : '';
+	const text = [p.read_x ? times(p.read_x) : '', frames].filter(Boolean).join(' · ');
+	const title = [
+		p.read_x && `Drive reading at ${times(p.read_x)} (multiples of the disc's 1× speed)`,
+		(p.fps || p.realtime_x) &&
+			[p.fps && `${Math.round(p.fps)} frames a second`, p.realtime_x && `${times(p.realtime_x)} real time`].filter(Boolean).join(', '),
+		p.bytes_per_s && gbPerMin(p.bytes_per_s)
+	].filter(Boolean).join('\n');
+	return { text: text || gbPerMin(p.bytes_per_s), title };
 }
 
 export function duration(s: number | null | undefined): string {
