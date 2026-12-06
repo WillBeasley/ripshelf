@@ -949,6 +949,10 @@ export interface DriveStats {
    */
   timed_bytes: number;
   /**
+   * average read speed as a multiple of the disc's 1× rate, over the timed rips of discs with one (DVD, Blu-ray, UHD)
+   */
+  read_x: number | null;
+  /**
    * jobs that failed before the rip finished
    */
   failed: number;
@@ -1386,6 +1390,18 @@ export interface RipProgress {
   bytes_total: number;
   bytes_per_s: number | null;
   eta_s: number | null;
+  /**
+   * the drive's read speed as a multiple of the disc's 1× rate (DVD 1.385 MB/s, Blu-ray 4.495 MB/s); rips only
+   */
+  read_x: number | null;
+  /**
+   * seconds of video done per second
+   */
+  realtime_x: number | null;
+  /**
+   * frames of video done per second
+   */
+  fps: number | null;
 }
 /**
  * This interface was referenced by `Api`'s JSON-Schema

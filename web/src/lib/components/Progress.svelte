@@ -1,14 +1,19 @@
 <script lang="ts">
 	import type { RipProgress } from '../api-types';
-	import { eta, gb, gbPerMin, percent } from '../format';
+	import { eta, gb, percent, speed } from '../format';
 
 	let { progress, compact = false }: { progress: RipProgress; compact?: boolean } = $props();
+	const rate = $derived(speed(progress));
+	const going = $derived(progress.fraction < 1 && (progress.read_x || progress.fps || progress.realtime_x));
 </script>
 
 <div class="progress">
 	<div class="spread small">
 		<span>{progress.phase}</span>
-		<strong>{percent(progress.fraction)}</strong>
+		<span class="end">
+			{#if compact && going}<span class="muted" title={rate.title}>{rate.text}</span>{/if}
+			<strong>{percent(progress.fraction)}</strong>
+		</span>
 	</div>
 	<div
 		class="track"
@@ -22,7 +27,7 @@
 	{#if !compact}
 		<div class="facts small muted">
 			<span>{gb(progress.bytes_done)} / {gb(progress.bytes_total)}</span>
-			<span>{gbPerMin(progress.bytes_per_s)}</span>
+			<span title={rate.title}>{rate.text}</span>
 			<span>ETA {eta(progress.eta_s)}</span>
 		</div>
 	{/if}
@@ -45,6 +50,11 @@
 		background: var(--accent);
 		border-radius: 999px;
 		transition: width 0.6s ease;
+	}
+	.end {
+		display: flex;
+		gap: 8px;
+		font-variant-numeric: tabular-nums;
 	}
 	.facts {
 		display: flex;

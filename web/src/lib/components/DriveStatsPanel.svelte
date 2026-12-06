@@ -3,7 +3,7 @@
 	import { api } from '../api';
 	import type { DriveStats } from '../api-types';
 	import { live } from '../live.svelte';
-	import { gbPerMin, kindLabel, size } from '../format';
+	import { gbPerMin, kindLabel, size, times } from '../format';
 
 	const KINDS = ['dvd', 'bluray', 'uhd', 'other'];
 
@@ -83,7 +83,9 @@
 							{#if ripped(s).length}<dt>As</dt><dd>{ripped(s).join(' · ')}</dd>{/if}
 							{#if s.rip_seconds}
 								<dt>Ripping</dt>
-								<dd>{hours(s.rip_seconds)} · avg {gbPerMin(s.timed_bytes / s.rip_seconds)}</dd>
+								<dd title="Average over timed rips, including MakeMKV opening the disc">
+									{hours(s.rip_seconds)} · avg {s.read_x ? `${times(s.read_x)} · ` : ''}{gbPerMin(s.timed_bytes / s.rip_seconds)}
+								</dd>
 							{/if}
 							<dt>Since</dt><dd>{since(s.first_at)}</dd>
 						</dl>

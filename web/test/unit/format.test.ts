@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Candidate, Job, ScanClock } from '#lib/api-types.ts';
-import { ago, duration, eta, gb, gbPerMin, guessTitle, jobTitle, kindLabel, percent, scanTimeLeft, size, uptime, via } from '#lib/format.ts';
+import { ago, duration, eta, gb, gbPerMin, guessTitle, jobTitle, kindLabel, percent, scanTimeLeft, size, speed, times, uptime, via } from '#lib/format.ts';
 
 // Just the parts of a job these read.
 function job(over: Partial<Job> = {}): Job {
@@ -26,6 +26,35 @@ describe('sizes', () => {
 	it('gives a read speed per minute', () => {
 		expect(gbPerMin(1024 ** 3 / 60)).toBe('1.00 GB/min');
 		expect(gbPerMin(0)).toBe('–');
+	});
+});
+
+describe('rip speed', () => {
+	const none = { bytes_per_s: null, read_x: null, realtime_x: null, fps: null };
+
+	it('gives a drive speed as a multiple, one decimal below 10×', () => {
+		expect(times(6.14)).toBe('6.1×');
+		expect(times(12.4)).toBe('12×');
+		expect(times(null)).toBe('–');
+	});
+
+	it("shows the drive's × and frames a second, with GB/min in the tooltip", () => {
+		const s = speed({ bytes_per_s: 1024 ** 3 / 60, read_x: 6.14, realtime_x: 5.9, fps: 141.6 });
+		expect(s.text).toBe('6.1× · 142 fps');
+		expect(s.title).toContain("Drive reading at 6.1×");
+		expect(s.title).toContain('142 frames a second, 5.9× real time');
+		expect(s.title).toContain('1.00 GB/min');
+	});
+
+	it('gives times real time when the frame rate is unknown', () => {
+		expect(speed({ ...none, bytes_per_s: 1e6, read_x: 4.2, realtime_x: 3.95 }).text).toBe('4.2× · 4.0× real time');
+		// A transcode has no drive.
+		expect(speed({ ...none, realtime_x: 2.5, fps: 60 }).text).toBe('60 fps');
+	});
+
+	it('falls back to GB/min, then a dash', () => {
+		expect(speed({ ...none, bytes_per_s: 1024 ** 3 / 60 }).text).toBe('1.00 GB/min');
+		expect(speed(none)).toEqual({ text: '–', title: '' });
 	});
 });
 
