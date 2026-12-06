@@ -14,7 +14,7 @@ from pydantic import SecretStr
 from ripshelf.models import Episode, EpisodeRef, JobState, MediaKind, TitleInfo, TitleRole
 from ripshelf.tv import split
 
-from .conftest import fake_program, until
+from .conftest import FFMPEG_WAIT_S, fake_program, until
 from .tvfix import mock_show
 
 HAS_FFMPEG = shutil.which("ffmpeg") is not None and shutil.which("ffprobe") is not None
@@ -434,7 +434,7 @@ async def test_keep_whole_and_split_failures(harness, keyed, settings, mkv_scrip
             assert job.tv.split is None
             job = await h.m.tv_split(job.id, None, False)
             assert job.tv.split.state == "waiting"  # its chapters are read again
-            job = await until(lambda: (j := h.job(job.id)).tv.split.state == "ready" and j)
+            job = await until(lambda: (j := h.job(job.id)).tv.split.state == "ready" and j, FFMPEG_WAIT_S, "the cuts")
             assert job.tv.split.cuts == [2, 4]
             # From episode 4 the cuts fit 29, 29 and 31 min instead.
             job = await h.m.tv_propose(job.id, 2207, season=1, disc_number=1, start_episode=4, compilation=False)

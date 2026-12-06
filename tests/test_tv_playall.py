@@ -14,7 +14,7 @@ from ripshelf.models import Episode, JobState, TitleInfo, TitleMapUpdate, TitleR
 from ripshelf.tv import mapping as tvmap
 from ripshelf.tv import playall, verify
 
-from .conftest import until
+from .conftest import FFMPEG_WAIT_S, until
 from .tvfix import mock_show
 
 needs_ffmpeg = pytest.mark.skipif(not (shutil.which("ffmpeg") and shutil.which("ffprobe")),
@@ -213,7 +213,7 @@ async def test_wait_for_the_play_all(harness, keyed):
                                        compilation=False)
             await h.m.tv_set_mapping(job.id, [TitleMapUpdate(title_index=4, role=TitleRole.extra)])
             job = await h.m.tv_play_all(job.id, True)
-            await until(lambda: h.job(job.id).tv.play_all_order, timeout=60)
+            await until(lambda: h.job(job.id).tv.play_all_order, FFMPEG_WAIT_S, "the play-all's order")
             job = h.job(job.id)
             plan = job.tv
             assert not plan.wait_play_all and plan.order_from == "play_all"

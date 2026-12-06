@@ -12,7 +12,7 @@ from pydantic import SecretStr
 
 from ripshelf.models import EpisodeRef, JobState, MediaKind, TitleMapUpdate, TitleRole
 
-from .conftest import until
+from .conftest import FFMPEG_WAIT_S, until
 from .tvfix import mock_show
 
 SD = "/dev/fake-sr0"  # PIPPA_&_GOOSE_KITE_TRAM has a play-all + 10 x 7:01
@@ -46,7 +46,7 @@ async def test_pippa_and_goose_compilation_end_to_end(harness, keyed, settings):
             assert not plan.consistent  # the other nine still need episodes
             assert len(job.rip.files) == 11
             if HAS_FFMPEG:
-                await until(lambda: h.job(job.id).tv.order_verified is not None)
+                await until(lambda: h.job(job.id).tv.order_verified is not None, FFMPEG_WAIT_S, "the order check")
                 assert h.job(job.id).tv.order_verified is True
                 assert h.m.thumbnail_path(job.id, 1)
 
