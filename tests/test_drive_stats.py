@@ -6,14 +6,15 @@ import dataclasses
 import json
 from datetime import timedelta
 
+import pytest
 from fastapi.testclient import TestClient
 
 from ripshelf.db import Database, now
 from ripshelf.dev.fake import FakeDrives
 from ripshelf.main import create_app
 from ripshelf.makemkv import runner
-from ripshelf.makemkv.parse import RipProgress
-from ripshelf.models import Candidate, DiscKind, JobState, MediaKind, RipState
+from ripshelf.makemkv.parse import ONE_X_BYTES_PER_S, RipProgress
+from ripshelf.models import Candidate, DiscKind, JobState, MediaKind, RipProgressEvent, RipState
 
 PM = "/dev/fake-sr1"
 
@@ -147,3 +148,17 @@ def test_home_is_merged_when_the_new_one_exists(tmp_path):
         ["_private_data.tar", "dump_1.tgz", "settings.conf"]
     assert not runner.migrate_home(tmp_path, "old", "new"), "nothing more to copy"
     assert not runner.migrate_home(tmp_path, "gone", "new")
+
+async def test_a_rip_reports_drive_speed_and_frames(harness):
+    async with harness(PM) as h:
+        seen: list[RipProgress] = []
+        publish = h.m.bus.publish
+        h.m.bus.publish = lambda e: (seen.append(e.progress) if isinstance(e, RipProgressEvent) else None,
+                                     publish(e))
+        job = await h.wait_job(lambda j: j.state == JobState.review)
+        await h.m.confirm(job.id, Candidate(source="manual", title="Moonlit Orchard", year=1998))
+        done = await h.wait_job(lambda j: j.state == JobState.done)
+        p = next(p for p in reversed(seen) if p.phase.startswith("Saving") and p.bytes_per_s)
+        assert done.disc.kind and done.main_title.framerate
+        assert p.read_x and p.read_x == pytest.approx(p.bytes_per_s / ONE_X_BYTES_PER_S[done.disc.kind])
+        assert p.realtime_x and p.fps == pytest.approx(p.realtime_x * float(done.main_title.framerate))

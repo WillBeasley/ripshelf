@@ -264,11 +264,9 @@ class TranscodeMixin:
         def on_progress(frac: float, speed: float | None, fps: float | None) -> None:
             elapsed = max(loop.time() - started, 1e-6)
             eta = (1 - frac) * info.duration / speed if speed else (elapsed / frac * (1 - frac) if frac else None)
-            rate = " · ".join(x for x in (fps and f"{fps:.0f} fps", speed and f"{speed:.1f}×") if x)
             self._progress(job_id, RipProgress(
-                phase=f"Transcoding title {idx}" + (f" ({rate})" if rate else ""), fraction=frac,
-                bytes_done=int(frac * size), bytes_total=size, bytes_per_s=frac * size / elapsed, eta_s=eta),
-                [0.0])
+                phase=f"Transcoding title {idx}", fraction=frac, bytes_done=int(frac * size), bytes_total=size,
+                bytes_per_s=frac * size / elapsed, eta_s=eta, realtime_x=speed, fps=fps), [0.0])
 
         try:
             rc = await tc.run(cmd, info.duration, on_progress, self.work_dir(job) / f"transcode-{idx}.log")
