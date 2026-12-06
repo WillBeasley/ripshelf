@@ -198,6 +198,12 @@ def settings(tmp_path: Path, monkeypatch) -> Settings:
     return s
 
 
+# How long to wait for work that runs ffmpeg over a fake rip (thumbnails, the play-all's
+# frames, a split's breaks). Alone it takes seconds, but CI runs 12 workers on 4 cores with
+# coverage on, and the slow tests start together, so there it can take over a minute.
+FFMPEG_WAIT_S = 180
+
+
 async def until(pred, timeout: float = 30, what: str = "condition"):
     loop = asyncio.get_running_loop()
     end = loop.time() + timeout
