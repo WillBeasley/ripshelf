@@ -59,6 +59,7 @@ from .makemkv.parse import (
     RipProgress,
     ScanResult,
     choose_main_feature,
+    frames_per_s,
     parse_info,
     split_line,
 )
@@ -1449,6 +1450,9 @@ class Manager(TvMixin, TranscodeMixin, ContributeMixin, ScansMixin, ReadingMixin
         else:
             title_arg, expected, what = self._rip_args(job)
             args = ["-r", "--progress=-same", "mkv", f"dev:{d.hw.device}", title_arg, str(out_dir)]
+        # The titles being ripped, for the speed in real time and frames (none for a backup,
+        # whose bytes aren't any one title's).
+        ripping = [] if backup else job.titles if title_arg == "all" else [t for t in [job.main_title] if t]
         # A paused TV rip (Eject to check) carries on with the titles it hadn't finished.
         resume = [t for t in job.titles if t.index not in job.rip.files] \
             if job.rip.paused and job.rip.all_titles else None
@@ -1458,9 +1462,11 @@ class Manager(TvMixin, TranscodeMixin, ContributeMixin, ScansMixin, ReadingMixin
             # The extras the box names (scanned before the rip): each its own run, after the film.
             runs += [[*args[:4], str(i), str(out_dir)] for i in extras]
             expected += sum(t.size_bytes for t in job.titles if t.index in extras)
+            ripping = [*ripping, *(t for t in job.titles if t.index in extras)]
             what += f", and {len(extras)} extra{'s' if len(extras) != 1 else ''} the box names"
         if resume is not None:
             expected = sum(t.size_bytes for t in resume)
+            ripping = resume
             what = f"Ripping the {len(resume)} unfinished titles to scratch ({len(job.rip.files)} kept)"
             runs = [[*args[:4], str(t.index), str(out_dir)] for t in resume]
         short = self._scratch_shortfall(job, expected)
@@ -1477,7 +1483,10 @@ class Manager(TvMixin, TranscodeMixin, ContributeMixin, ScansMixin, ReadingMixin
         job.rip.progress = RipProgress(bytes_total=expected)
         self._event(job, "rip", what)
         self._save(job)
-        tracker = ProgressTracker(bytes_total=expected, backup=backup)
+        longest = max(ripping, key=lambda t: t.duration_s, default=None)
+        tracker = ProgressTracker(bytes_total=expected, backup=backup, kind=job.disc.kind,
+                                  duration_s=sum(t.duration_s for t in ripping),
+                                  framerate=frames_per_s(longest and longest.framerate))
         last_save = [0.0]
 
         def on_line(line: str) -> None:

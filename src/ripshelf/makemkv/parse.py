@@ -21,7 +21,7 @@ from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 # Attribute ids (subset of apdefs.h ap_ItemAttributeId)
 A_TYPE = 1
@@ -337,6 +337,25 @@ def _same_content(a: Title, b: Title, by_segments: bool = True) -> bool:
 
 # --- progress -------------------------------------------------------------------
 
+# What a drive reads per second at "1×" for each kind of disc: CD 150 KiB/s,
+# DVD 1.385 MB/s, Blu-ray (UHD too) 36 Mbit/s. A drive's "16×" is a multiple of these.
+ONE_X_BYTES_PER_S = {"cd": 153_600, "dvd": 1_385_000, "bluray": 4_495_000, "uhd": 4_495_000}
+
+
+def read_multiple(bytes_per_s: float | None, kind: str | None) -> float | None:
+    """A read speed as the drive's ×, or None for a disc kind with no 1× rate."""
+    one_x = ONE_X_BYTES_PER_S.get(kind or "")
+    return bytes_per_s / one_x if bytes_per_s and one_x else None
+
+
+def frames_per_s(framerate: str | None) -> float | None:
+    """MakeMKV's frame rate ("23.976", "25", "29.97") as a number."""
+    try:
+        fps = float(framerate) if framerate else None
+    except ValueError:
+        return None
+    return fps if fps and 1 <= fps <= 300 else None
+
 
 class RipProgress(BaseModel):
     phase: str = "starting"
@@ -345,6 +364,10 @@ class RipProgress(BaseModel):
     bytes_total: int = 0
     bytes_per_s: float | None = None
     eta_s: float | None = None
+    read_x: float | None = Field(None, description="the drive's read speed as a multiple of the disc's 1× "
+                                 "rate (DVD 1.385 MB/s, Blu-ray 4.495 MB/s); rips only")
+    realtime_x: float | None = Field(None, description="seconds of video done per second")
+    fps: float | None = Field(None, description="frames of video done per second")
 
 
 @dataclass
@@ -355,10 +378,17 @@ class ProgressTracker:
     current top-level operation. Only the "Saving" operation counts as the rip;
     the earlier disc open/scan also emits PRGV lines. For a backup, whatever comes
     after them ("Copying all files") does, because its code isn't in our logs.
+
+    With the disc's ``kind`` the speed is also given as the drive's ×, and with the
+    titles' playing time (``duration_s``) as times real time, and in frames per
+    second with their ``framerate``. All are averaged over ``window_s``.
     """
 
     bytes_total: int
     backup: bool = False
+    kind: str | None = None
+    duration_s: float = 0.0
+    framerate: float | None = None
     window_s: float = 30.0
     clock: Callable[[], float] = time.monotonic
     phase: str = "starting"
@@ -405,11 +435,13 @@ class ProgressTracker:
     def snapshot(self) -> RipProgress:
         rate = None
         eta = None
+        realtime = None
         if len(self.samples) >= 2:
             (t0, f0), (t1, f1) = self.samples[0], self.samples[-1]
             if t1 > t0 and f1 > f0:
                 rate = (f1 - f0) * self.bytes_total / (t1 - t0)
                 eta = (1 - f1) * self.bytes_total / rate if rate else None
+                realtime = (f1 - f0) * self.duration_s / (t1 - t0) if self.duration_s else None
         return RipProgress(
             phase=self.phase,
             fraction=self.fraction,
@@ -417,4 +449,7 @@ class ProgressTracker:
             bytes_total=self.bytes_total,
             bytes_per_s=rate,
             eta_s=eta,
+            read_x=read_multiple(rate, self.kind),
+            realtime_x=realtime,
+            fps=realtime * self.framerate if realtime and self.framerate else None,
         )

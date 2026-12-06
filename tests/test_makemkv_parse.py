@@ -1,8 +1,12 @@
+import pytest
+
 from ripshelf.makemkv.parse import (
     ProgressTracker,
     choose_main_feature,
+    frames_per_s,
     parse_duration,
     parse_info,
+    read_multiple,
     split_fields,
 )
 
@@ -121,3 +125,52 @@ def test_progress_max_is_third_field():
     assert tr.feed("PRGV:100,25,100")
     assert tr.fraction == 0.25
     assert not tr.feed("PRGV:0,0,0")  # max 0 must not divide
+
+
+def _saving(tr, clock, steps):
+    """Feeds the save phase: (seconds later, fraction done) per step."""
+    tr.feed('PRGT:5017,0,"Saving to MKV file"')
+    for dt, frac in steps:
+        clock.t += dt
+        tr.feed(f"PRGV:0,{int(frac * 65536)},65536")
+
+
+def test_progress_gives_drive_speed_realtime_and_fps():
+    clock = FakeClock()
+    # A 2-hour film at 23.976 fps, 7 GB, on DVD.
+    tr = ProgressTracker(bytes_total=7 * 10**9, kind="dvd", duration_s=7200, framerate=23.976, clock=clock)
+    _saving(tr, clock, [(0, 0.1), (10, 0.2), (10, 0.3)])
+    snap = tr.snapshot()
+    # 10% of the disc every 10 s: 70 MB/s is 50.5× a DVD's 1.385 MB/s; 720 s of film in 10 s.
+    assert snap.bytes_per_s == pytest.approx(70e6, rel=1e-3)
+    assert snap.read_x == pytest.approx(70e6 / 1_385_000, rel=1e-3)
+    assert snap.realtime_x == pytest.approx(72, rel=1e-3)
+    assert snap.fps == pytest.approx(72 * 23.976, rel=1e-3)
+
+
+def test_progress_speed_is_averaged_over_the_window():
+    clock = FakeClock()
+    tr = ProgressTracker(bytes_total=4_495_000 * 1000, kind="bluray", window_s=20, clock=clock)
+    _saving(tr, clock, [(0, 0.0)] + [(1, 0.004 * i) for i in range(1, 31)])  # 4× for 30 s
+    clock.t += 1
+    tr.feed(f"PRGV:0,{int(0.15 * 65536)},65536")  # one quick jump (a cached read)
+    snap = tr.snapshot()
+    assert 4 < snap.read_x < 6  # the jump moves it, but not to the 30× of that one second
+    assert snap.realtime_x is None and snap.fps is None  # no playing time given
+
+
+def test_no_speed_multiple_without_a_disc_kind_or_frame_rate():
+    clock = FakeClock()
+    tr = ProgressTracker(bytes_total=10**9, kind="other", duration_s=600, clock=clock)
+    _saving(tr, clock, [(0, 0.1), (5, 0.2)])
+    snap = tr.snapshot()
+    assert snap.bytes_per_s and snap.read_x is None
+    assert snap.realtime_x == pytest.approx(12, rel=1e-3) and snap.fps is None
+
+
+def test_read_multiple_and_frame_rates():
+    assert read_multiple(153_600 * 48, "cd") == 48
+    assert read_multiple(4_495_000 * 6, "uhd") == 6
+    assert read_multiple(None, "dvd") is None and read_multiple(10**6, None) is None
+    assert frames_per_s("23.976") == 23.976 and frames_per_s("25") == 25
+    assert frames_per_s(None) is None and frames_per_s("") is None and frames_per_s("n/a") is None
