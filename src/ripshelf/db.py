@@ -25,6 +25,7 @@ from pathlib import Path
 from pydantic import BaseModel, PrivateAttr, ValidationError
 
 from .library import replace
+from .makemkv.parse import ONE_X_BYTES_PER_S
 from .models import (
     TERMINAL_STATES,
     Candidate,
@@ -574,12 +575,17 @@ class Database:
     def drive_stats(self) -> list[DriveStats]:
         """Totals per drive, for every drive that has finished a job."""
         out: dict[str, DriveStats] = {}
-        for r in self.conn.execute("""
+        # The 1× rate by disc kind, as SQL (NULL for a kind without one, which SUM skips).
+        x_kinds = ",".join(f"'{k}'" for k in ONE_X_BYTES_PER_S)
+        one_x = "CASE kind " + " ".join(f"WHEN '{k}' THEN {v}" for k, v in ONE_X_BYTES_PER_S.items()) + " END"
+        for r in self.conn.execute(f"""
             SELECT drive_id,
                    SUM(ripped) AS discs_ripped,
                    SUM(bytes) AS data_bytes,
                    COALESCE(SUM(CASE WHEN ripped AND seconds > 0 THEN seconds END), 0) AS rip_seconds,
                    COALESCE(SUM(CASE WHEN ripped AND seconds > 0 THEN bytes END), 0) AS timed_bytes,
+                   SUM(CASE WHEN ripped AND seconds > 0 THEN seconds * (kind IN ({x_kinds})) END) AS rated_seconds,
+                   SUM(CASE WHEN ripped AND seconds > 0 THEN bytes * 1.0 / {one_x} END) AS one_x_seconds,
                    SUM(outcome='failed' AND NOT ripped) AS failed,
                    SUM(outcome='cancelled' AND NOT ripped) AS cancelled,
                    SUM(outcome='done' AND NOT ripped) AS skipped,
@@ -589,8 +595,12 @@ class Database:
                    MIN(finished_at) AS first_at,
                    MAX(finished_at) AS last_at
             FROM rip_stats GROUP BY drive_id ORDER BY drive_id"""):
+            row = dict(r)
+            # Each rip's bytes over its disc's 1× rate is the time a 1× drive would have taken.
+            rated, one_x_s = row.pop("rated_seconds"), row.pop("one_x_seconds")
             out[r["drive_id"]] = DriveStats(model=self.drive_data(r["drive_id"]).get("model"),
-                                            connected=False, by_kind={}, **dict(r))
+                                            connected=False, by_kind={}, **row,
+                                            read_x=one_x_s / rated if rated and one_x_s else None)
         for r in self.conn.execute(
                 "SELECT drive_id, COALESCE(kind, 'other') AS k, COUNT(*) AS n FROM rip_stats "
                 "WHERE ripped GROUP BY drive_id, k"):

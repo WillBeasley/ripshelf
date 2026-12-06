@@ -149,6 +149,30 @@ def test_home_is_merged_when_the_new_one_exists(tmp_path):
     assert not runner.migrate_home(tmp_path, "old", "new"), "nothing more to copy"
     assert not runner.migrate_home(tmp_path, "gone", "new")
 
+
+def test_average_read_speed_is_a_multiple_of_each_discs_1x(tmp_path):
+    db = Database(tmp_path / "ripshelf.db")
+
+    def timed(kind, size, seconds):
+        job = _finished(db, "d1", JobState.done, True, kind, size)
+        job.rip.size_bytes, job.rip.seconds = size, seconds
+        db.save_job(job)
+        db.record_stats(job)
+
+    timed(DiscKind.dvd, 1_385_000 * 8 * 100, 100)  # 8× for 100 s
+    timed(DiscKind.bluray, 4_495_000 * 4 * 300, 300)  # 4× for 300 s
+    timed(DiscKind.other, 10**9, 50)  # no 1× rate, so left out of the average
+    st = db.drive_stats()[0]
+    assert st.read_x is not None and round(st.read_x, 3) == 5.0  # (800 + 1200) 1×-seconds in 400 s
+    assert st.rip_seconds == 450
+
+
+def test_no_read_speed_without_a_timed_rip(tmp_path):
+    db = Database(tmp_path / "ripshelf.db")
+    db.record_stats(_finished(db, "d1", JobState.done, True, DiscKind.dvd, 10**9))
+    assert db.drive_stats()[0].read_x is None
+
+
 async def test_a_rip_reports_drive_speed_and_frames(harness):
     async with harness(PM) as h:
         seen: list[RipProgress] = []

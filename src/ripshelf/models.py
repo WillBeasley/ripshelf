@@ -1680,6 +1680,8 @@ class DriveStats(BaseModel):
     data_bytes: int = Field(description="what those rips wrote")
     rip_seconds: float = Field(description="time spent ripping (timed rips only)")
     timed_bytes: int = Field(description="data from rips with a known time, for the average speed")
+    read_x: float | None = Field(None, description="average read speed as a multiple of the disc's 1× rate, "
+                                 "over the timed rips of discs with one (DVD, Blu-ray, UHD)")
     failed: int = Field(description="jobs that failed before the rip finished")
     cancelled: int = Field(description="jobs cancelled before the rip finished")
     skipped: int = Field(description="finished without ripping, e.g. already in the library")
